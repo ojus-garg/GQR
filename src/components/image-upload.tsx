@@ -69,20 +69,20 @@ export function ImageUpload({
 
   return (
     <div>
-      <span className="block text-sm font-medium text-neutral-700">{label}</span>
-      <div className="mt-1 flex items-center gap-3">
+      <span className="block text-[13px] font-semibold tracking-wide text-ink-soft">{label}</span>
+      <div className="mt-1.5 flex items-center gap-3">
         {url ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={url} alt="" className="h-14 w-14 rounded-lg object-cover" loading="lazy" />
+          <img src={url} alt="" className="size-14 shrink-0 rounded-xl object-cover ring-1 ring-line-soft" loading="lazy" />
         ) : (
-          <div className="flex h-14 w-14 items-center justify-center rounded-lg bg-neutral-100 text-xs text-neutral-400">
+          <div className="flex size-14 shrink-0 items-center justify-center rounded-xl border border-dashed border-line bg-cream/60 px-1 text-center text-[11px] font-medium text-muted">
             No photo
           </div>
         )}
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium text-neutral-700 hover:bg-neutral-50"
+            className="inline-flex items-center justify-center rounded-xl border border-line bg-card px-3.5 py-2 text-sm font-semibold text-ink-soft transition hover:border-brand/40 hover:text-brand"
             onClick={() => inputRef.current?.click()}
           >
             {url ? "Replace" : "Upload"}
@@ -90,7 +90,7 @@ export function ImageUpload({
           {url && (
             <button
               type="button"
-              className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium text-neutral-700 hover:bg-neutral-50"
+              className="inline-flex items-center justify-center rounded-xl border border-line bg-card px-3.5 py-2 text-sm font-semibold text-ink-soft transition hover:border-brand/40 hover:text-brand"
               onClick={() => { setUrl(""); setStatus("Removed. Save the form to keep it."); }}
             >
               Remove
@@ -106,7 +106,7 @@ export function ImageUpload({
         onChange={(e) => onPick(e.target.files?.[0])}
       />
       <input type="hidden" name={name} value={url} />
-      {status && <p className="mt-1 text-xs text-neutral-500">{status}</p>}
+      {status && <p className="mt-1.5 text-xs leading-relaxed text-muted">{status}</p>}
     </div>
   );
 }

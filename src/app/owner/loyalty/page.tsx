@@ -5,7 +5,8 @@ import {
 } from "@/app/actions/loyalty";
 import { ImageUpload } from "@/components/image-upload";
 import {
-  Field, Notice, SetupNotice, Shell, btnCls, btnGhostCls, inputCls,
+  Field, Notice, SetupNotice, Shell, StatCard, btnCls, btnGhostCls,
+  cardCls, inputCls,
 } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { isSupabaseConfigured } from "@/lib/env";
@@ -25,13 +26,25 @@ export default async function OwnerLoyaltyPage({
 }) {
   const params = await searchParams;
   if (!isSupabaseConfigured())
-    return <Shell title="Loyalty"><SetupNotice /></Shell>;
+    return <Shell title="Loyalty" nav={[
+          { href: "/owner", label: "Overview" },
+          { href: "/owner/menu", label: "Menu" },
+          { href: "/owner/loyalty", label: "Loyalty", active: true },
+          { href: "/owner/customers", label: "Customers" },
+          { href: "/owner/qr", label: "QR" },
+        ]}><SetupNotice /></Shell>;
   const user = await requireUser("/owner/loyalty");
   const businesses = await getMyBusinesses();
   const business = businesses.find((b) => b.id === params.b) ?? businesses[0];
   if (!business)
     return (
-      <Shell title="Loyalty" email={user.email}>
+      <Shell title="Loyalty" email={user.email} nav={[
+          { href: "/owner", label: "Overview" },
+          { href: "/owner/menu", label: "Menu" },
+          { href: "/owner/loyalty", label: "Loyalty", active: true },
+          { href: "/owner/customers", label: "Customers" },
+          { href: "/owner/qr", label: "QR" },
+        ]}>
         <Notice>Register your business first, then set up loyalty here.</Notice>
         <p className="mt-4"><Link className={btnCls} href="/owner">Go to business setup</Link></p>
       </Shell>
@@ -55,7 +68,7 @@ export default async function OwnerLoyaltyPage({
   const food = business.category === "food_drink";
 
   const rewardForm = (reward?: Reward) => (
-    <form action={reward ? updateReward : createReward} className="grid gap-3 sm:grid-cols-2">
+    <form action={reward ? updateReward : createReward} className="grid gap-4 sm:grid-cols-2 sm:gap-5">
       <input type="hidden" name="business_id" value={business.id} />
       {reward && <input type="hidden" name="id" value={reward.id} />}
       <Field label="Reward name *">
@@ -80,8 +93,8 @@ export default async function OwnerLoyaltyPage({
           <input className={inputCls} name="validity_days" type="number" min={1}
             defaultValue={reward?.validity_days ?? ""} />
         </Field>
-        <label className="flex items-center gap-1.5 text-sm">
-          <input type="checkbox" name="is_active" defaultChecked={reward?.is_active ?? true} />
+        <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-ink-soft">
+          <input type="checkbox" className="size-4 shrink-0 accent-brand" name="is_active" defaultChecked={reward?.is_active ?? true} />
           Active (customers can redeem)
         </label>
       </div>
@@ -94,20 +107,29 @@ export default async function OwnerLoyaltyPage({
   );
 
   return (
-    <Shell title="Loyalty" email={user.email}>
-      <div className="space-y-6">
+    <Shell title="Loyalty" email={user.email} nav={[
+          { href: `/owner?b=${business.id}`, label: "Overview" },
+          { href: `/owner/menu?b=${business.id}`, label: "Menu" },
+          { href: `/owner/loyalty?b=${business.id}`, label: "Loyalty", active: true },
+          { href: `/owner/customers?b=${business.id}`, label: "Customers" },
+          { href: `/owner/qr?b=${business.id}`, label: "QR" },
+        ]}>
+      <div className="space-y-5 sm:space-y-6">
         {params.error && <Notice tone="error">{params.error}</Notice>}
         {params.notice && <Notice tone="success">{params.notice}</Notice>}
-        <p className="text-sm text-neutral-500">
-          {business.name} ·{" "}
-          <Link className="underline" href={`/owner/customers?b=${business.id}`}>Customers</Link>{" · "}
-          <Link className="underline" href={`/owner/menu?b=${business.id}`}>{food ? "Menu" : "Services"}</Link>{" · "}
-          <Link className="underline" href={`/owner?b=${business.id}`}>Business</Link>
+        <p className="text-sm text-muted">
+          Stamp card and rewards for{" "}
+          <span className="font-semibold text-ink">{business.name}</span>
         </p>
+        <section className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+          <StatCard label="Rewards" value={rewards.length} />
+          <StatCard label="Active rewards" value={rewards.filter((r) => r.is_active).length} hint="Customers can redeem these" />
+          <StatCard label="Stamps per card" value={program?.stamps_required ?? 10} hint="One approved visit = one stamp" />
+        </section>
 
-        <section className="rounded-2xl border border-neutral-200 bg-white p-5">
-          <h2 className="mb-1 font-bold">Stamp card rules</h2>
-          <p className="mb-4 text-sm text-neutral-500">
+        <section className={`${cardCls} p-5 sm:p-6`}>
+          <h2 className="mb-1 text-lg font-bold tracking-tight text-ink">Stamp card rules</h2>
+          <p className="mb-4 text-sm text-muted">
             One approved visit = one stamp. Defaults: {food ? "food 2/day with a 1-hour gap" : "salon 1/day"}.
             Rules are enforced on the server, never by the customer&apos;s phone.
           </p>
@@ -129,13 +151,13 @@ export default async function OwnerLoyaltyPage({
               <input className={inputCls} name="inactivity_threshold_days" type="number"
                 min={1} max={365} required defaultValue={settings?.inactivity_threshold_days ?? (food ? 30 : 60)} />
             </Field>
-            <label className="flex items-center gap-1.5 text-sm">
-              <input type="checkbox" name="loyalty_enabled"
+            <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-ink-soft">
+              <input type="checkbox" className="size-4 shrink-0 accent-brand" name="loyalty_enabled"
                 defaultChecked={settings?.loyalty_enabled ?? true} />
               Loyalty enabled
             </label>
-            <label className="flex items-center gap-1.5 text-sm">
-              <input type="checkbox" name="program_active"
+            <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-ink-soft">
+              <input type="checkbox" className="size-4 shrink-0 accent-brand" name="program_active"
                 defaultChecked={program?.is_active ?? true} />
               Program active
             </label>
@@ -145,19 +167,19 @@ export default async function OwnerLoyaltyPage({
           </form>
         </section>
 
-        <section className="rounded-2xl border border-neutral-200 bg-white p-5">
-          <h2 className="mb-4 font-bold">Rewards</h2>
+        <section className={`${cardCls} p-5 sm:p-6`}>
+          <h2 className="mb-4 text-lg font-bold tracking-tight text-ink">Rewards</h2>
           {rewards.length === 0 && (
-            <p className="mb-4 text-sm text-neutral-500">
+            <p className="mb-4 rounded-xl border border-dashed border-line bg-cream/50 px-4 py-6 text-center text-sm text-muted">
               No rewards yet. Add the reward customers earn when their card fills.
             </p>
           )}
           <div className="space-y-4">
             {rewards.map((r) => (
-              <details key={r.id} className="rounded-xl border border-neutral-200 p-4">
-                <summary className="cursor-pointer font-medium">
+              <details key={r.id} className="rounded-2xl border border-line-soft bg-cream/40 p-4 transition open:bg-card open:shadow-card sm:p-5">
+                <summary className="cursor-pointer font-bold text-ink">
                   {r.name} · {r.stamps_cost} stamps
-                  {!r.is_active && <span className="ml-2 text-xs text-neutral-500">(inactive)</span>}
+                  {!r.is_active && <span className="ml-2 rounded-full bg-cream px-2 py-0.5 text-xs font-bold text-muted">inactive</span>}
                 </summary>
                 <div className="mt-4">{rewardForm(r)}</div>
                 <div className="mt-3 flex gap-2">
@@ -172,13 +194,13 @@ export default async function OwnerLoyaltyPage({
                   <form action={deleteReward}>
                     <input type="hidden" name="business_id" value={business.id} />
                     <input type="hidden" name="id" value={r.id} />
-                    <button className={btnGhostCls} type="submit">Delete</button>
+                    <button className={"inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-card px-4 py-2 text-sm font-semibold text-ink-soft transition hover:border-danger/40 hover:text-danger"} type="submit">Delete</button>
                   </form>
                 </div>
               </details>
             ))}
           </div>
-          <h3 className="mt-6 mb-3 font-semibold">Add a reward</h3>
+          <h3 className="mt-7 mb-3 border-t border-line-soft pt-5 text-[15px] font-bold tracking-tight text-ink">Add a reward</h3>
           {rewardForm()}
         </section>
       </div>

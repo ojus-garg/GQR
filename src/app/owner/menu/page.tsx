@@ -7,7 +7,8 @@ import {
 import { announceOffer } from "@/app/actions/whatsapp";
 import { ImageUpload } from "@/components/image-upload";
 import {
-  Field, Notice, SetupNotice, Shell, btnCls, btnGhostCls, formatDate, inputCls,
+  Field, Notice, SetupNotice, Shell, StatCard, btnCls, btnGhostCls,
+  cardCls, formatDate, inputCls,
 } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { isSupabaseConfigured } from "@/lib/env";
@@ -41,13 +42,25 @@ export default async function OwnerMenuPage({
 }) {
   const params = await searchParams;
   if (!isSupabaseConfigured())
-    return <Shell title="Menu"><SetupNotice /></Shell>;
+    return <Shell title="Menu" nav={[
+          { href: "/owner", label: "Overview" },
+          { href: "/owner/menu", label: "Menu", active: true },
+          { href: "/owner/loyalty", label: "Loyalty" },
+          { href: "/owner/customers", label: "Customers" },
+          { href: "/owner/qr", label: "QR" },
+        ]}><SetupNotice /></Shell>;
   const user = await requireUser("/owner/menu");
   const businesses = await getMyBusinesses();
   const business = businesses.find((b) => b.id === params.b) ?? businesses[0];
   if (!business)
     return (
-      <Shell title="Menu" email={user.email}>
+      <Shell title="Menu" email={user.email} nav={[
+          { href: "/owner", label: "Overview" },
+          { href: "/owner/menu", label: "Menu", active: true },
+          { href: "/owner/loyalty", label: "Loyalty" },
+          { href: "/owner/customers", label: "Customers" },
+          { href: "/owner/qr", label: "QR" },
+        ]}>
         <Notice>Register your business first, then build your menu or services here.</Notice>
         <p className="mt-4"><Link className={btnCls} href="/owner">Go to business setup</Link></p>
       </Shell>
@@ -82,7 +95,7 @@ export default async function OwnerMenuPage({
     (!o.ends_at || Date.parse(o.ends_at) > now);
 
   const itemForm = (item?: Item) => (
-    <form action={item ? updateItem : createItem} className="grid gap-3 sm:grid-cols-2">
+    <form action={item ? updateItem : createItem} className="grid gap-4 sm:grid-cols-2 sm:gap-5">
       <input type="hidden" name="business_id" value={business.id} />
       {item && <input type="hidden" name="id" value={item.id} />}
       <Field label={`${food ? "Item" : "Service"} name *`}>
@@ -115,12 +128,12 @@ export default async function OwnerMenuPage({
       </div>
       <ImageUpload businessId={business.id} kind="menu" initial={item?.image_url ?? ""} />
       <div className="flex flex-wrap items-end gap-4 pb-1">
-        <label className="flex items-center gap-1.5 text-sm">
-          <input type="checkbox" name="is_bestseller" defaultChecked={item?.is_bestseller ?? false} />
+        <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-ink-soft">
+          <input type="checkbox" className="size-4 shrink-0 accent-brand" name="is_bestseller" defaultChecked={item?.is_bestseller ?? false} />
           {food ? "Bestseller" : "Popular service"}
         </label>
-        <label className="flex items-center gap-1.5 text-sm">
-          <input type="checkbox" name="is_sold_out" defaultChecked={item?.is_sold_out ?? false} />
+        <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-ink-soft">
+          <input type="checkbox" className="size-4 shrink-0 accent-brand" name="is_sold_out" defaultChecked={item?.is_sold_out ?? false} />
           {food ? "Sold out" : "Unavailable"}
         </label>
       </div>
@@ -131,15 +144,15 @@ export default async function OwnerMenuPage({
   );
 
   const offerForm = (offer?: Offer) => (
-    <form action={offer ? updateOffer : createOffer} className="grid gap-3 sm:grid-cols-2">
+    <form action={offer ? updateOffer : createOffer} className="grid gap-4 sm:grid-cols-2 sm:gap-5">
       <input type="hidden" name="business_id" value={business.id} />
       {offer && <input type="hidden" name="id" value={offer.id} />}
       <Field label="Offer title *">
         <input className={inputCls} name="title" required defaultValue={offer?.title ?? ""} />
       </Field>
       <div className="flex items-end pb-1">
-        <label className="flex items-center gap-1.5 text-sm">
-          <input type="checkbox" name="is_active" defaultChecked={offer?.is_active ?? true} />
+        <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-ink-soft">
+          <input type="checkbox" className="size-4 shrink-0 accent-brand" name="is_active" defaultChecked={offer?.is_active ?? true} />
           Active
         </label>
       </div>
@@ -170,7 +183,7 @@ export default async function OwnerMenuPage({
           <input type="hidden" name="business_id" value={business.id} />
           <input type="hidden" name="id" value={id} />
           <input type="hidden" name="direction" value={dir} />
-          <button className={btnGhostCls} type="submit" aria-label={`Move ${dir}`}>
+          <button className="inline-flex size-9 items-center justify-center rounded-xl border border-line bg-card text-sm font-semibold text-ink-soft transition hover:border-brand/40 hover:text-brand" type="submit" aria-label={`Move ${dir}`}>
             {dir === "up" ? "↑" : "↓"}
           </button>
         </form>
@@ -179,12 +192,17 @@ export default async function OwnerMenuPage({
   );
 
   return (
-    <Shell title={`${food ? "Menu" : "Services"} — ${business.name}`} email={user.email}>
-      <div className="space-y-6">
+    <Shell title={`${food ? "Menu" : "Services"} — ${business.name}`} email={user.email} nav={[
+          { href: `/owner?b=${business.id}`, label: "Overview" },
+          { href: `/owner/menu?b=${business.id}`, label: "Menu", active: true },
+          { href: `/owner/loyalty?b=${business.id}`, label: "Loyalty" },
+          { href: `/owner/customers?b=${business.id}`, label: "Customers" },
+          { href: `/owner/qr?b=${business.id}`, label: "QR" },
+        ]}>
+      <div className="space-y-5 sm:space-y-6">
         {params.error && <Notice tone="error">{params.error}</Notice>}
         {params.notice && <Notice tone="success">{params.notice}</Notice>}
-        <div className="flex flex-wrap gap-2">
-          <Link className={btnGhostCls} href={`/owner?b=${business.id}`}>← Business profile</Link>
+        <div className="flex flex-wrap items-center gap-2">
           {business.status === "active" && (
             <Link className={btnGhostCls} href={`/shop/${business.slug}`}>View public page</Link>
           )}
@@ -193,8 +211,15 @@ export default async function OwnerMenuPage({
           ))}
         </div>
 
-        <section className="rounded-2xl border border-neutral-200 bg-white p-5">
-          <h2 className="mb-3 font-bold">{food ? "Today's special" : "Featured service"}</h2>
+        <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <StatCard label="Categories" value={categories.length} />
+          <StatCard label={food ? "Items" : "Services"} value={items.length} />
+          <StatCard label="Offers" value={offers.length} />
+          <StatCard label="Live offers" value={offers.filter(offerLive).length} hint="Showing on your public page now" />
+        </section>
+
+        <section className={`${cardCls} p-5 sm:p-6`}>
+          <h2 className="mb-3 text-lg font-bold tracking-tight text-ink">{food ? "Today's special" : "Featured service"}</h2>
           <form action={setFeatured} className="flex flex-wrap items-end gap-3">
             <input type="hidden" name="business_id" value={business.id} />
             <div className="min-w-56 flex-1">
@@ -220,12 +245,12 @@ export default async function OwnerMenuPage({
           </form>
         </section>
 
-        <section className="rounded-2xl border border-neutral-200 bg-white p-5">
-          <h2 className="mb-3 font-bold">Categories</h2>
+        <section className={`${cardCls} p-5 sm:p-6`}>
+          <h2 className="mb-3 text-lg font-bold tracking-tight text-ink">Categories</h2>
           <ul className="mb-4 space-y-2">
             {categories.map((c) => (
-              <li key={c.id} className="flex flex-wrap items-center gap-2">
-                <form action={updateCategory} className="flex flex-1 gap-2">
+              <li key={c.id} className="flex flex-wrap items-center gap-2 rounded-xl bg-cream/50 p-2">
+                <form action={updateCategory} className="flex min-w-52 flex-1 gap-2">
                   <input type="hidden" name="business_id" value={business.id} />
                   <input type="hidden" name="id" value={c.id} />
                   <input className={inputCls} name="name" defaultValue={c.name} required />
@@ -235,13 +260,13 @@ export default async function OwnerMenuPage({
                 <form action={deleteCategory}>
                   <input type="hidden" name="business_id" value={business.id} />
                   <input type="hidden" name="id" value={c.id} />
-                  <button className={btnGhostCls} type="submit">Delete</button>
+                  <button className={"inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-card px-4 py-2 text-sm font-semibold text-ink-soft transition hover:border-danger/40 hover:text-danger"} type="submit">Delete</button>
                 </form>
               </li>
             ))}
-            {!categories.length && <li className="text-sm text-neutral-500">No categories yet.</li>}
+            {!categories.length && <li className="rounded-xl border border-dashed border-line bg-cream/50 px-4 py-6 text-center text-sm text-muted">No categories yet — add your first one below.</li>}
           </ul>
-          <form action={createCategory} className="flex gap-2">
+          <form action={createCategory} className="flex flex-col gap-2 border-t border-line-soft pt-4 sm:flex-row">
             <input type="hidden" name="business_id" value={business.id} />
             <input className={inputCls} name="name" required
               placeholder={food ? "e.g. Coffees" : "e.g. Hair"} />
@@ -249,23 +274,23 @@ export default async function OwnerMenuPage({
           </form>
         </section>
 
-        <section className="rounded-2xl border border-neutral-200 bg-white p-5">
-          <h2 className="mb-3 font-bold">{food ? "Items" : "Services"} ({items.length})</h2>
+        <section className={`${cardCls} p-5 sm:p-6`}>
+          <h2 className="mb-3 text-lg font-bold tracking-tight text-ink">{food ? "Items" : "Services"} ({items.length})</h2>
           <ul className="mb-5 space-y-3">
             {items.map((item) => (
-              <li key={item.id} className="rounded-xl border border-neutral-100 p-3">
+              <li key={item.id} className="rounded-2xl border border-line-soft bg-card p-4 transition hover:shadow-card">
                 <div className="flex flex-wrap items-center gap-3">
                   {item.image_url && (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={item.image_url} alt="" loading="lazy"
-                      className="h-12 w-12 rounded-lg object-cover" />
+                      className="size-14 shrink-0 rounded-xl object-cover ring-1 ring-line-soft" />
                   )}
                   <div className="min-w-40 flex-1">
-                    <p className="font-medium">
+                    <p className="font-bold text-ink">
                       {item.name}{" "}
-                      <span className="text-neutral-500">{formatPrice(item.price_paise)}</span>
+                      <span className="ml-1 font-semibold text-brand">{formatPrice(item.price_paise)}</span>
                     </p>
-                    <p className="text-xs text-neutral-500">
+                    <p className="mt-0.5 text-xs leading-relaxed text-muted">
                       {categories.find((c) => c.id === item.category_id)?.name ?? "Uncategorised"}
                       {food && item.is_veg !== null && ` · ${item.is_veg ? "Veg" : "Non-veg"}`}
                       {item.is_bestseller && (food ? " · Bestseller" : " · Popular service")}
@@ -284,44 +309,44 @@ export default async function OwnerMenuPage({
                   <form action={deleteItem}>
                     <input type="hidden" name="business_id" value={business.id} />
                     <input type="hidden" name="id" value={item.id} />
-                    <button className={btnGhostCls} type="submit">Delete</button>
+                    <button className={"inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-card px-4 py-2 text-sm font-semibold text-ink-soft transition hover:border-danger/40 hover:text-danger"} type="submit">Delete</button>
                   </form>
                 </div>
-                <details className="mt-2">
-                  <summary className="cursor-pointer text-sm text-amber-700">Edit</summary>
+                <details className="mt-3 border-t border-line-soft pt-3">
+                  <summary className="cursor-pointer text-sm font-semibold text-brand underline-offset-2 hover:underline">Edit</summary>
                   <div className="mt-3">{itemForm(item)}</div>
                 </details>
               </li>
             ))}
             {!items.length && (
-              <li className="text-sm text-neutral-500">
+              <li className="rounded-xl border border-dashed border-line bg-cream/50 px-4 py-6 text-center text-sm text-muted">
                 No {noun} yet — add your first {itemNoun} below.
               </li>
             )}
           </ul>
-          <h3 className="mb-3 font-semibold">Add {itemNoun}</h3>
+          <h3 className="mb-3 border-t border-line-soft pt-5 text-[15px] font-bold tracking-tight text-ink">Add {itemNoun}</h3>
           {itemForm()}
         </section>
 
-        <section className="rounded-2xl border border-neutral-200 bg-white p-5">
-          <h2 className="mb-1 font-bold">Offers</h2>
-          <p className="mb-3 text-sm text-neutral-500">
+        <section className={`${cardCls} p-5 sm:p-6`}>
+          <h2 className="mb-1 text-lg font-bold tracking-tight text-ink">Offers</h2>
+          <p className="mb-3 text-sm text-muted">
             “Announce on WhatsApp” sends a live offer only to customers who
             opted in to offers from your shop. It costs per message, so use
             it for offers worth announcing.
           </p>
           <ul className="mb-5 space-y-3">
             {offers.map((offer) => (
-              <li key={offer.id} className="rounded-xl border border-neutral-100 p-3">
+              <li key={offer.id} className="rounded-2xl border border-line-soft bg-card p-4 transition hover:shadow-card">
                 <div className="flex flex-wrap items-center gap-3">
                   {offer.image_url && (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={offer.image_url} alt="" loading="lazy"
-                      className="h-12 w-12 rounded-lg object-cover" />
+                      className="size-14 shrink-0 rounded-xl object-cover ring-1 ring-line-soft" />
                   )}
                   <div className="min-w-40 flex-1">
-                    <p className="font-medium">{offer.title}</p>
-                    <p className="text-xs text-neutral-500">
+                    <p className="font-bold text-ink">{offer.title}</p>
+                    <p className="mt-0.5 text-xs leading-relaxed text-muted">
                       Starts {formatDate(offer.starts_at)} ·{" "}
                       {offer.ends_at ? `Ends ${formatDate(offer.ends_at)}` : "No end date"} ·{" "}
                       {offerLive(offer) ? "Live on public page" : "Not showing (inactive or outside dates)"}
@@ -347,18 +372,18 @@ export default async function OwnerMenuPage({
                   <form action={deleteOffer}>
                     <input type="hidden" name="business_id" value={business.id} />
                     <input type="hidden" name="id" value={offer.id} />
-                    <button className={btnGhostCls} type="submit">Delete</button>
+                    <button className={"inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-card px-4 py-2 text-sm font-semibold text-ink-soft transition hover:border-danger/40 hover:text-danger"} type="submit">Delete</button>
                   </form>
                 </div>
-                <details className="mt-2">
-                  <summary className="cursor-pointer text-sm text-amber-700">Edit</summary>
+                <details className="mt-3 border-t border-line-soft pt-3">
+                  <summary className="cursor-pointer text-sm font-semibold text-brand underline-offset-2 hover:underline">Edit</summary>
                   <div className="mt-3">{offerForm(offer)}</div>
                 </details>
               </li>
             ))}
-            {!offers.length && <li className="text-sm text-neutral-500">No offers yet.</li>}
+            {!offers.length && <li className="rounded-xl border border-dashed border-line bg-cream/50 px-4 py-6 text-center text-sm text-muted">No offers yet — add one below.</li>}
           </ul>
-          <h3 className="mb-3 font-semibold">Add offer</h3>
+          <h3 className="mb-3 border-t border-line-soft pt-5 text-[15px] font-bold tracking-tight text-ink">Add offer</h3>
           {offerForm()}
         </section>
       </div>

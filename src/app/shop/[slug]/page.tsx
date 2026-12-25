@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import {
   CustomerLoyaltySection, type LoyaltyReward,
 } from "@/components/customer-loyalty";
-import { Notice, formatDate } from "@/components/ui";
+import { Logo, Notice, btnCls, btnGhostCls, cardCls, formatDate } from "@/components/ui";
 import { loadCustomerLoyalty } from "@/lib/customer-data";
 import { isSupabaseConfigured } from "@/lib/env";
 import { formatPrice, type Business } from "@/lib/owner";
@@ -91,37 +91,45 @@ const fmtTime = (t: string | null) => (t ? t.slice(0, 5) : "");
 
 function ItemRow({ item, food }: { item: Item; food: boolean }) {
   return (
-    <li className={`flex gap-3 py-3 ${item.is_sold_out ? "opacity-55" : ""}`}>
-      {item.image_url && (
+    <li className={`flex gap-4 rounded-2xl border border-line-soft bg-card p-3.5 shadow-card sm:p-4 ${item.is_sold_out ? "opacity-60" : ""}`}>
+      {item.image_url ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={item.image_url} alt="" loading="lazy"
-          className="h-16 w-16 shrink-0 rounded-xl object-cover" />
+          className="size-20 shrink-0 rounded-xl object-cover sm:size-24" />
+      ) : (
+        <span aria-hidden className="grid size-20 shrink-0 place-items-center rounded-xl bg-cream text-xl font-extrabold text-brand/50 sm:size-24">
+          {item.name.charAt(0).toUpperCase()}
+        </span>
       )}
       <div className="min-w-0 flex-1">
-        <p className="font-medium">
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1.5 font-bold text-ink">
           {food && item.is_veg !== null && (
             <span
+              role="img"
               aria-label={item.is_veg ? "Vegetarian" : "Non-vegetarian"}
-              className={`mr-1.5 inline-block h-2.5 w-2.5 rounded-full align-middle ${item.is_veg ? "bg-emerald-600" : "bg-red-700"}`}
-            />
+              title={item.is_veg ? "Vegetarian" : "Non-vegetarian"}
+              className={`inline-grid size-4 shrink-0 place-items-center rounded-[4px] border-2 ${item.is_veg ? "border-brand" : "border-danger"}`}
+            >
+              <span aria-hidden className={`size-2 rounded-full ${item.is_veg ? "bg-brand" : "bg-danger"}`} />
+            </span>
           )}
-          {item.name}
+          <span>{item.name}</span>
           {item.is_bestseller && (
-            <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
+            <span className="rounded-full bg-stamp-tint px-2.5 py-0.5 text-[11px] font-bold tracking-wide text-stamp uppercase ring-1 ring-stamp/25 ring-inset">
               {food ? "Bestseller" : "Popular service"}
             </span>
           )}
           {item.is_sold_out && (
-            <span className="ml-2 rounded-full bg-neutral-200 px-2 py-0.5 text-xs font-semibold text-neutral-600">
+            <span className="rounded-full bg-cream px-2.5 py-0.5 text-[11px] font-bold tracking-wide text-muted uppercase ring-1 ring-line ring-inset">
               {food ? "Sold out" : "Unavailable"}
             </span>
           )}
         </p>
         {item.description && (
-          <p className="mt-0.5 text-sm text-neutral-500">{item.description}</p>
+          <p className="mt-1 text-sm leading-relaxed text-muted">{item.description}</p>
         )}
+        <p className="mt-2 text-[15px] font-extrabold tracking-tight text-ink">{formatPrice(item.price_paise)}</p>
       </div>
-      <p className="shrink-0 font-semibold">{formatPrice(item.price_paise)}</p>
     </li>
   );
 }
@@ -138,14 +146,16 @@ export default async function ShopPage({
   const shop = await loadShop(slug);
   if (!shop)
     return (
-      <main className="mx-auto max-w-md px-6 py-20 text-center">
-        <p className="text-sm font-semibold tracking-widest text-amber-700 uppercase">GQR</p>
-        <h1 className="mt-2 text-2xl font-bold">This shop page isn&apos;t available</h1>
-        <p className="mt-2 text-neutral-600">
+      <main className="flex min-h-dvh items-center justify-center px-4 py-10">
+        <div className={`${cardCls} w-full max-w-md p-8 text-center shadow-lift sm:p-10`}>
+          <div className="flex justify-center"><Logo /></div>
+          <h1 className="mt-6 text-2xl font-extrabold tracking-tight text-ink">This shop page isn&apos;t available</h1>
+          <p className="mt-2 text-sm leading-relaxed text-ink-soft">
           {isSupabaseConfigured()
             ? "The shop may not be live yet, or the link is wrong. Check the QR code and try again."
             : "GQR is still being set up. Please try again soon."}
-        </p>
+          </p>
+        </div>
       </main>
     );
 
@@ -174,60 +184,76 @@ export default async function ShopPage({
   const addressLine = [b.address, b.city, b.state].filter(Boolean).join(", ");
 
   return (
-    <main className="mx-auto max-w-2xl pb-16">
-      {b.cover_url && (
+    <main className="mx-auto w-full max-w-2xl pb-32 sm:max-w-3xl">
+      {b.cover_url ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={b.cover_url} alt="" className="h-44 w-full object-cover sm:h-56" />
+        <img src={b.cover_url} alt="" className="h-52 w-full object-cover sm:h-72 sm:rounded-b-[2rem]" />
+      ) : (
+        <div aria-hidden className="h-24 w-full bg-brand sm:rounded-b-[2rem]" />
       )}
-      <div className="px-5">
+      <div className="px-5 sm:px-6">
         <div className="flex items-end gap-4">
-          {b.logo_url && (
+          {b.logo_url ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={b.logo_url} alt={`${b.name} logo`}
-              className={`h-20 w-20 rounded-2xl border-4 border-white object-cover shadow ${b.cover_url ? "-mt-10" : "mt-6"}`} />
+              className="-mt-12 size-24 shrink-0 rounded-3xl border-4 border-paper bg-card object-cover shadow-lift" />
+          ) : (
+            <span aria-hidden className="-mt-12 grid size-24 shrink-0 place-items-center rounded-3xl border-4 border-paper bg-brand text-4xl font-extrabold text-white shadow-lift">
+              {b.name.charAt(0).toUpperCase()}
+            </span>
           )}
-          <h1 className={`text-3xl font-bold tracking-tight ${b.logo_url ? "" : "mt-8"}`}>
-            {b.name}
-          </h1>
+          <div className="min-w-0 pb-1">
+            <span className="inline-flex rounded-full bg-brand-tint px-2.5 py-0.5 text-[11px] font-bold tracking-wide text-brand-deep uppercase">
+              {food ? "Food & drink" : "Salon & beauty"}
+            </span>
+            <h1 className="mt-1.5 text-[32px] leading-tight font-extrabold tracking-tight text-ink sm:text-4xl">
+              {b.name}
+            </h1>
+          </div>
         </div>
-        {b.description && <p className="mt-3 text-neutral-600">{b.description}</p>}
-        {addressLine && <p className="mt-2 text-sm text-neutral-500">{addressLine}</p>}
+        {b.description && <p className="mt-4 max-w-prose leading-relaxed text-ink-soft">{b.description}</p>}
+        {addressLine && (
+          <p className="mt-3 inline-flex max-w-full items-center gap-1.5 rounded-full border border-line-soft bg-card px-3.5 py-1.5 text-sm font-medium text-ink-soft shadow-card">
+            <svg aria-hidden viewBox="0 0 24 24" className="size-4 shrink-0 text-brand" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11Z" /><circle cx="12" cy="10" r="2.6" /></svg>
+            <span className="truncate">{addressLine}</span>
+          </p>
+        )}
 
-        <div className="mt-4 flex flex-wrap gap-2">
+        <div className="mt-5 flex flex-wrap gap-2.5">
           {b.phone_e164 && (
-            <a href={`tel:${b.phone_e164}`}
-              className="rounded-lg bg-neutral-900 px-4 py-2 text-sm font-medium text-white">
+            <a href={`tel:${b.phone_e164}`} className={`${btnCls} rounded-full px-5`}>
               Call
             </a>
           )}
           {b.google_maps_url && (
             <a href={b.google_maps_url} target="_blank" rel="noreferrer"
-              className="rounded-lg border border-neutral-300 bg-white px-4 py-2 text-sm font-medium">
+              className={`${btnGhostCls} rounded-full px-5 py-2.5`}>
               Directions
             </a>
           )}
           {b.google_review_url && (
             <a href={b.google_review_url} target="_blank" rel="noreferrer"
-              className="rounded-lg border border-neutral-300 bg-white px-4 py-2 text-sm font-medium">
+              className={`${btnGhostCls} rounded-full px-5 py-2.5`}>
               Review us on Google
             </a>
           )}
           {Object.entries(social).map(([name, url]) => (
             <a key={name} href={url} target="_blank" rel="noreferrer"
-              className="rounded-lg border border-neutral-300 bg-white px-4 py-2 text-sm font-medium capitalize">
+              className={`${btnGhostCls} rounded-full px-5 py-2.5 capitalize`}>
               {name}
             </a>
           ))}
         </div>
 
         {(flash.error || flash.notice) && (
-          <div className="mt-4">
+          <div className="mt-5 space-y-3">
             {flash.error && <Notice tone="error">{flash.error}</Notice>}
             {flash.notice && <Notice tone="success">{flash.notice}</Notice>}
           </div>
         )}
 
         {loyalty.loyaltyEnabled && (
+          <div id="loyalty" className="scroll-mt-6">
           <CustomerLoyaltySection
             businessId={b.id}
             businessName={b.name}
@@ -235,19 +261,20 @@ export default async function ShopPage({
             data={loyalty.data}
             rewardsPreview={preview}
           />
+          </div>
         )}
 
         {hours.length > 0 && (
-          <section className="mt-6 rounded-2xl border border-neutral-200 bg-white p-4">
-            <h2 className="mb-2 font-bold">Opening hours</h2>
-            <ul className="grid gap-1 text-sm sm:grid-cols-2">
+          <section className={`${cardCls} mt-8 p-5 sm:p-6`}>
+            <h2 className="mb-3 text-lg font-extrabold tracking-tight text-ink">Opening hours</h2>
+            <ul className="grid gap-x-8 gap-y-1 text-sm sm:grid-cols-2">
               {[...hours].sort((a, c) =>
                 ((a.day_of_week - today + 7) % 7) - ((c.day_of_week - today + 7) % 7),
               ).map((h) => (
                 <li key={h.day_of_week}
-                  className={`flex justify-between gap-4 ${h.day_of_week === today ? "font-semibold" : "text-neutral-600"}`}>
+                  className={`flex justify-between gap-4 rounded-lg px-2.5 py-1.5 ${h.day_of_week === today ? "bg-brand-tint font-bold text-brand-deep" : "text-ink-soft"}`}>
                   <span>{DAYS[h.day_of_week]}{h.day_of_week === today ? " (today)" : ""}</span>
-                  <span>{h.is_closed ? "Closed" : `${fmtTime(h.opens_at)} – ${fmtTime(h.closes_at)}`}</span>
+                  <span className={h.is_closed ? "font-semibold text-danger" : "tabular-nums"}>{h.is_closed ? "Closed" : `${fmtTime(h.opens_at)} – ${fmtTime(h.closes_at)}`}</span>
                 </li>
               ))}
             </ul>
@@ -255,24 +282,24 @@ export default async function ShopPage({
         )}
 
         {offers.length > 0 && (
-          <section className="mt-6">
-            <h2 className="mb-3 text-xl font-bold">Offers</h2>
-            <div className="grid gap-3 sm:grid-cols-2">
+          <section className="mt-10">
+            <h2 className="mb-4 text-[22px] font-extrabold tracking-tight text-ink">Offers</h2>
+            <div className="grid gap-4 sm:grid-cols-2">
               {offers.map((offer) => (
                 <article key={offer.id}
-                  className="overflow-hidden rounded-2xl border border-amber-200 bg-amber-50">
+                  className="overflow-hidden rounded-3xl border border-stamp/25 bg-card shadow-card">
                   {offer.image_url && (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={offer.image_url} alt="" loading="lazy"
-                      className="h-32 w-full object-cover" />
+                      className="h-36 w-full object-cover" />
                   )}
-                  <div className="p-4">
-                    <h3 className="font-bold text-amber-900">{offer.title}</h3>
+                  <div className="p-5">
+                    <h3 className="text-base font-extrabold tracking-tight text-ink">{offer.title}</h3>
                     {offer.description && (
-                      <p className="mt-1 text-sm text-amber-800">{offer.description}</p>
+                      <p className="mt-1 text-sm leading-relaxed text-ink-soft">{offer.description}</p>
                     )}
                     {offer.ends_at && (
-                      <p className="mt-1 text-xs font-medium text-amber-700">
+                      <p className="mt-3 inline-flex rounded-full bg-stamp-tint px-2.5 py-0.5 text-xs font-bold text-stamp">
                         Ends {formatDate(offer.ends_at)}
                       </p>
                     )}
@@ -284,19 +311,19 @@ export default async function ShopPage({
         )}
 
         {featured && menuVisible && (
-          <section className="mt-6 rounded-2xl border border-neutral-200 bg-white p-4">
-            <h2 className="mb-1 text-sm font-semibold tracking-wide text-amber-700 uppercase">
+          <section className="mt-10 rounded-3xl border border-stamp/30 bg-stamp-tint/40 p-4 shadow-card sm:p-5">
+            <h2 className="mb-3 text-[11px] font-bold tracking-[0.14em] text-stamp uppercase">
               {food ? "Today's special" : "Featured service"}
             </h2>
-            <ul><ItemRow item={featured} food={food} /></ul>
+            <ul className="space-y-3"><ItemRow item={featured} food={food} /></ul>
           </section>
         )}
 
         {menuVisible ? (
-          <section className="mt-8">
-            <h2 className="mb-2 text-xl font-bold">{food ? "Menu" : "Services"}</h2>
+          <section id="menu" className="mt-10 scroll-mt-6">
+            <h2 className="mb-1 text-[22px] font-extrabold tracking-tight text-ink">{food ? "Menu" : "Services"}</h2>
             {items.length === 0 && (
-              <p className="text-neutral-500">
+              <p className="mt-3 rounded-2xl border border-dashed border-line bg-card/70 px-5 py-10 text-center text-sm text-muted">
                 {food ? "Menu" : "Service list"} coming soon.
               </p>
             )}
@@ -304,33 +331,58 @@ export default async function ShopPage({
               const catItems = items.filter((i) => i.category_id === category.id);
               if (!catItems.length) return null;
               return (
-                <div key={category.id} className="mt-5">
-                  <h3 className="font-bold text-neutral-800">{category.name}</h3>
-                  <ul className="divide-y divide-neutral-100">
+                <div key={category.id} className="mt-7">
+                  <h3 className="sticky top-0 z-10 -mx-1 bg-paper/90 px-1 py-2.5 text-base font-extrabold tracking-tight text-ink backdrop-blur-sm">{category.name}</h3>
+                  <ul className="mt-2 space-y-3">
                     {catItems.map((item) => <ItemRow key={item.id} item={item} food={food} />)}
                   </ul>
                 </div>
               );
             })}
             {uncategorised.length > 0 && (
-              <div className="mt-5">
-                {categories.length > 0 && <h3 className="font-bold text-neutral-800">More</h3>}
-                <ul className="divide-y divide-neutral-100">
+              <div className="mt-7">
+                {categories.length > 0 && <h3 className="sticky top-0 z-10 -mx-1 bg-paper/90 px-1 py-2.5 text-base font-extrabold tracking-tight text-ink backdrop-blur-sm">More</h3>}
+                <ul className="mt-2 space-y-3">
                   {uncategorised.map((item) => <ItemRow key={item.id} item={item} food={food} />)}
                 </ul>
               </div>
             )}
           </section>
         ) : (
-          <p className="mt-8 text-neutral-500">
+          <p className="mt-10 rounded-2xl border border-dashed border-line bg-card/70 px-5 py-10 text-center text-sm text-muted">
             {food ? "Menu" : "Service list"} is not available online right now.
           </p>
         )}
 
-        <p className="mt-12 text-center text-xs text-neutral-400">
-          Powered by GQR
-        </p>
+        <div className="mt-14 flex items-center justify-center gap-2 text-xs font-medium text-muted">
+          <span>Powered by</span>
+          <Logo />
+        </div>
       </div>
+
+      {(loyalty.loyaltyEnabled || menuVisible || b.phone_e164) && (
+        <nav
+          aria-label="Quick actions"
+          className="fixed inset-x-0 bottom-0 z-40 border-t border-line-soft bg-card/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-lift backdrop-blur-md"
+        >
+          <div className="mx-auto flex max-w-2xl gap-3">
+            {b.phone_e164 && (
+              <a href={`tel:${b.phone_e164}`} className={`${btnGhostCls} flex-1 rounded-2xl py-3 text-base`}>
+                Call shop
+              </a>
+            )}
+            {loyalty.loyaltyEnabled ? (
+              <a href="#loyalty" className={`${btnCls} flex-1 rounded-2xl py-3 text-base`}>
+                Loyalty stamps
+              </a>
+            ) : menuVisible ? (
+              <a href="#menu" className={`${btnCls} flex-1 rounded-2xl py-3 text-base`}>
+                {food ? "View menu" : "View services"}
+              </a>
+            ) : null}
+          </div>
+        </nav>
+      )}
     </main>
   );
 }

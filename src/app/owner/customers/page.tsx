@@ -5,7 +5,8 @@ import {
 } from "@/app/actions/loyalty";
 import { sendWinBackCampaign } from "@/app/actions/whatsapp";
 import {
-  Field, Notice, SetupNotice, Shell, btnCls, btnGhostCls, formatDate, inputCls,
+  Field, Notice, SetupNotice, Shell, StatCard, btnCls, btnGhostCls,
+  cardCls, formatDate, inputCls, tableWrapCls, tdCls, thCls,
 } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { isSupabaseConfigured } from "@/lib/env";
@@ -40,13 +41,25 @@ export default async function OwnerCustomersPage({
 }) {
   const params = await searchParams;
   if (!isSupabaseConfigured())
-    return <Shell title="Customers"><SetupNotice /></Shell>;
+    return <Shell title="Customers" nav={[
+          { href: "/owner", label: "Overview" },
+          { href: "/owner/menu", label: "Menu" },
+          { href: "/owner/loyalty", label: "Loyalty" },
+          { href: "/owner/customers", label: "Customers", active: true },
+          { href: "/owner/qr", label: "QR" },
+        ]}><SetupNotice /></Shell>;
   const user = await requireUser("/owner/customers");
   const businesses = await getMyBusinesses();
   const business = businesses.find((b) => b.id === params.b) ?? businesses[0];
   if (!business)
     return (
-      <Shell title="Customers" email={user.email}>
+      <Shell title="Customers" email={user.email} nav={[
+          { href: "/owner", label: "Overview" },
+          { href: "/owner/menu", label: "Menu" },
+          { href: "/owner/loyalty", label: "Loyalty" },
+          { href: "/owner/customers", label: "Customers", active: true },
+          { href: "/owner/qr", label: "QR" },
+        ]}>
         <Notice>Register your business first, then customers appear here.</Notice>
         <p className="mt-4"><Link className={btnCls} href="/owner">Go to business setup</Link></p>
       </Shell>
@@ -108,26 +121,36 @@ export default async function OwnerCustomersPage({
   );
 
   return (
-    <Shell title="Customers" email={user.email}>
-      <div className="space-y-6">
+    <Shell title="Customers" email={user.email} nav={[
+          { href: `/owner?b=${business.id}`, label: "Overview" },
+          { href: `/owner/menu?b=${business.id}`, label: "Menu" },
+          { href: `/owner/loyalty?b=${business.id}`, label: "Loyalty" },
+          { href: `/owner/customers?b=${business.id}`, label: "Customers", active: true },
+          { href: `/owner/qr?b=${business.id}`, label: "QR" },
+        ]}>
+      <div className="space-y-5 sm:space-y-6">
         {params.error && <Notice tone="error">{params.error}</Notice>}
         {params.notice && <Notice tone="success">{params.notice}</Notice>}
-        <p className="text-sm text-neutral-500">
-          {business.name} ·{" "}
-          <Link className="underline" href={`/owner/loyalty?b=${business.id}`}>Loyalty rules &amp; rewards</Link>{" · "}
-          <Link className="underline" href={`/owner?b=${business.id}`}>Business</Link>
+        <p className="text-sm text-muted">
+          Customers and stamp approvals for{" "}
+          <span className="font-semibold text-ink">{business.name}</span>
         </p>
+        <section className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+          <StatCard label="Customers shown" value={members.length} />
+          <StatCard label="Waiting for approval" value={pendingStamps.length + pendingRedemptions.length} hint="Requests expire after 5 minutes" />
+          <StatCard label="Inactive (shown)" value={members.filter(isInactive).length} hint={`No visit in ${threshold} days`} />
+        </section>
 
         {(pendingStamps.length > 0 || pendingRedemptions.length > 0) && (
-          <section className="rounded-2xl border border-amber-300 bg-amber-50 p-5">
-            <h2 className="mb-1 font-bold">Waiting for approval</h2>
-            <p className="mb-4 text-sm text-neutral-600">
+          <section className="rounded-2xl border border-stamp/30 bg-stamp-tint/50 p-5 shadow-card sm:p-6">
+            <h2 className="mb-1 text-lg font-bold tracking-tight text-ink">Waiting for approval</h2>
+            <p className="mb-4 text-sm leading-relaxed text-ink-soft">
               Requests expire after 5 minutes. Staff can approve from the
               counter screen (/counter); approving here works the same way.
             </p>
             <div className="space-y-3">
               {pendingStamps.map((r) => (
-                <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white p-3">
+                <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stamp/20 bg-card p-3.5 shadow-card">
                   <p className="text-sm"><strong>Stamp</strong> · {who(r.customers)}</p>
                   <div className="flex gap-2">
                     {decideForm(approveStamp, r.id, "Approve stamp", true)}
@@ -136,7 +159,7 @@ export default async function OwnerCustomersPage({
                 </div>
               ))}
               {pendingRedemptions.map((r) => (
-                <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white p-3">
+                <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stamp/20 bg-card p-3.5 shadow-card">
                   <p className="text-sm">
                     <strong>Redeem {r.loyalty_rewards?.name ?? "reward"}</strong>
                     {r.loyalty_rewards ? ` (${r.loyalty_rewards.stamps_cost} stamps)` : ""}
@@ -152,9 +175,9 @@ export default async function OwnerCustomersPage({
           </section>
         )}
 
-        <section className="rounded-2xl border border-neutral-200 bg-white p-5">
-          <h2 className="mb-1 font-bold">Add a customer</h2>
-          <p className="mb-4 text-sm text-neutral-500">
+        <section className={`${cardCls} p-5 sm:p-6`}>
+          <h2 className="mb-1 text-lg font-bold tracking-tight text-ink">Add a customer</h2>
+          <p className="mb-4 text-sm text-muted">
             By mobile number. Customers can also sign in themselves with
             WhatsApp OTP from your shop page.
           </p>
@@ -173,20 +196,22 @@ export default async function OwnerCustomersPage({
           </form>
         </section>
 
-        <section className="rounded-2xl border border-neutral-200 bg-white p-5">
+        <section className={`${cardCls} p-5 sm:p-6`}>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <h2 className="font-bold">
+            <h2 className="text-lg font-bold tracking-tight text-ink">
               Customers ({members.length})
-              <span className="ml-2 text-sm font-normal text-neutral-500">
+              <span className="ml-2 block text-sm font-normal text-muted sm:inline">
                 inactive = visited before, no visit in {threshold} days
               </span>
             </h2>
-            <form method="get" className="flex flex-wrap gap-2">
+            <form method="get" className="flex flex-wrap items-center gap-2">
               <input type="hidden" name="b" value={business.id} />
-              <input className={`${inputCls} w-48`} name="q" placeholder="Search name or mobile"
-                defaultValue={params.q ?? ""} />
-              <label className="flex items-center gap-1.5 text-sm">
-                <input type="checkbox" name="inactive" value="1"
+              <span className="w-full sm:w-56">
+                <input className={inputCls} name="q" placeholder="Search name or mobile"
+                  defaultValue={params.q ?? ""} />
+              </span>
+              <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-ink-soft">
+                <input type="checkbox" className="size-4 shrink-0 accent-brand" name="inactive" value="1"
                   defaultChecked={Boolean(params.inactive)} /> Inactive only
               </label>
               <button className={btnCls} type="submit">Filter</button>
@@ -197,52 +222,52 @@ export default async function OwnerCustomersPage({
             <button className={btnGhostCls} type="submit">
               WhatsApp win-back to inactive customers
             </button>
-            <span className="text-xs text-neutral-500">
+            <span className="text-xs text-muted">
               Goes to customers who visited before but have not visited in{" "}
               {threshold} days, opted in to offers from your shop only, max
               200 customers per run, max once per customer per week.
             </span>
           </form>
           {listCapped && (
-            <p className="mb-3 text-xs text-neutral-500">
+            <p className="mb-3 text-xs text-muted">
               Showing the 500 most recent customers — this list is capped, and
               search/filter above only look within these 500.
             </p>
           )}
           {members.length === 0 ? (
-            <p className="text-sm text-neutral-500">
+            <p className="rounded-xl border border-dashed border-line bg-cream/50 px-4 py-6 text-center text-sm text-muted">
               No customers yet. Add one above — stamps and rewards will show here.
             </p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] text-left text-sm">
-                <thead className="border-b border-neutral-200 text-neutral-500">
+            <div className={tableWrapCls}>
+              <table className="w-full min-w-[680px] text-left">
+                <thead className="border-b border-line-soft bg-cream/60">
                   <tr>
-                    <th className="px-3 py-2 font-medium">Customer</th>
-                    <th className="px-3 py-2 font-medium">Stamps</th>
-                    <th className="px-3 py-2 font-medium">Total earned</th>
-                    <th className="px-3 py-2 font-medium">Last visit</th>
-                    <th className="px-3 py-2 font-medium">Joined</th>
-                    <th className="px-3 py-2" />
+                    <th className={thCls}>Customer</th>
+                    <th className={thCls}>Stamps</th>
+                    <th className={thCls}>Total earned</th>
+                    <th className={thCls}>Last visit</th>
+                    <th className={thCls}>Joined</th>
+                    <th className={thCls} />
                   </tr>
                 </thead>
-                <tbody>
+                <tbody className="divide-y divide-line-soft">
                   {members.map((m) => (
-                    <tr key={m.customer_id} className="border-b border-neutral-100 last:border-0">
-                      <td className="px-3 py-2">
-                        <span className="font-medium">{m.customers?.name ?? "Customer"}</span>
-                        <span className="block text-xs text-neutral-500">{m.customers?.phone_e164}</span>
+                    <tr key={m.customer_id} className="transition hover:bg-cream/50">
+                      <td className={tdCls}>
+                        <span className="font-bold text-ink">{m.customers?.name ?? "Customer"}</span>
+                        <span className="block text-xs text-muted">{m.customers?.phone_e164}</span>
                         {isInactive(m) && (
-                          <span className="mt-0.5 inline-block rounded-full bg-orange-100 px-2 py-0.5 text-xs font-semibold text-orange-800">
+                          <span className="mt-1 inline-block rounded-full bg-stamp-tint px-2 py-0.5 text-xs font-bold text-stamp ring-1 ring-inset ring-stamp/25">
                             Inactive
                           </span>
                         )}
                       </td>
-                      <td className="px-3 py-2 font-semibold">{m.stamps_balance}</td>
-                      <td className="px-3 py-2">{m.total_stamps_earned}</td>
-                      <td className="px-3 py-2">{formatDate(m.last_visit_at)}</td>
-                      <td className="px-3 py-2">{formatDate(m.created_at)}</td>
-                      <td className="px-3 py-2 text-right">
+                      <td className={tdCls}><span className="inline-flex min-w-8 justify-center rounded-full bg-stamp-tint px-2 py-0.5 font-bold text-stamp">{m.stamps_balance}</span></td>
+                      <td className={tdCls}>{m.total_stamps_earned}</td>
+                      <td className={tdCls}>{formatDate(m.last_visit_at)}</td>
+                      <td className={tdCls}>{formatDate(m.created_at)}</td>
+                      <td className={`${tdCls} text-right`}>
                         <form action={requestStampForCustomer}>
                           <input type="hidden" name="business_id" value={business.id} />
                           <input type="hidden" name="customer_id" value={m.customer_id} />
@@ -257,20 +282,20 @@ export default async function OwnerCustomersPage({
           )}
         </section>
 
-        <section className="rounded-2xl border border-neutral-200 bg-white p-5">
-          <h2 className="mb-4 font-bold">Recent stamp history</h2>
+        <section className={`${cardCls} p-5 sm:p-6`}>
+          <h2 className="mb-4 text-lg font-bold tracking-tight text-ink">Recent stamp history</h2>
           {txs.length === 0 ? (
-            <p className="text-sm text-neutral-500">No stamps yet.</p>
+            <p className="rounded-xl border border-dashed border-line bg-cream/50 px-4 py-6 text-center text-sm text-muted">No stamps yet.</p>
           ) : (
-            <ul className="space-y-2 text-sm">
+            <ul className="divide-y divide-line-soft text-sm">
               {txs.map((t) => (
-                <li key={t.id} className="flex flex-wrap justify-between gap-2 border-b border-neutral-100 pb-2 last:border-0">
+                <li key={t.id} className="flex flex-wrap justify-between gap-2 py-2.5">
                   <span>
-                    <strong>{t.quantity > 0 ? `+${t.quantity}` : t.quantity}</strong>{" "}
+                    <strong className="text-stamp">{t.quantity > 0 ? `+${t.quantity}` : t.quantity}</strong>{" "}
                     {t.type.replace("stamp_", "")} · {who(t.customers)}
                     {t.note ? ` · ${t.note}` : ""}
                   </span>
-                  <span className="text-neutral-500">{formatDate(t.created_at)}</span>
+                  <span className="text-muted">{formatDate(t.created_at)}</span>
                 </li>
               ))}
             </ul>

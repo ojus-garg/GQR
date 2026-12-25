@@ -1,12 +1,45 @@
 @import "tailwindcss";
 
-:root {
-  --background: #faf9f7;
-  --foreground: #1a1815;
+/* GQR design system — warm paper, deep green ink, one confident accent.
+   Premium, minimal, no gradients. Accent: deep green (trust, money, go);
+   stamp amber used sparingly for loyalty moments only. */
+@theme {
+  --color-paper: #faf7f1;
+  --color-cream: #f3eee4;
+  --color-card: #ffffff;
+  --color-ink: #15211b;
+  --color-ink-soft: #3d4a43;
+  --color-muted: #71807a;
+  --color-line: #e5ded0;
+  --color-line-soft: #efe9dc;
+  --color-brand: #0c5a43;
+  --color-brand-deep: #083f2f;
+  --color-brand-tint: #e3efe9;
+  --color-stamp: #b7791f;
+  --color-stamp-tint: #f7ecd4;
+  --color-danger: #b3261e;
+  --color-danger-tint: #fbeae8;
+  --font-sans: var(--font-inter), ui-sans-system, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --shadow-card: 0 1px 2px rgb(21 33 27 / 0.05), 0 8px 24px -12px rgb(21 33 27 / 0.12);
+  --shadow-lift: 0 2px 4px rgb(21 33 27 / 0.06), 0 20px 44px -16px rgb(21 33 27 / 0.22);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: ui-sans-system, system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection { background: var(--color-brand-tint); }
+
+:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }

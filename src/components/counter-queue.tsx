@@ -353,22 +353,30 @@ export function CounterQueue({
   );
 
   return (
-    <main className="mx-auto min-h-screen w-full max-w-xl px-4 py-6">
-      <header className="mb-4 flex items-start justify-between gap-3">
-        <div>
-          <p className="text-sm font-semibold tracking-widest text-amber-700 uppercase">
+    <main className="mx-auto min-h-dvh w-full max-w-2xl px-4 py-6 sm:px-6 sm:py-8">
+      <header className="mb-5 flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-[11px] font-bold tracking-[0.14em] text-brand uppercase">
             GQR Counter
           </p>
-          <h1 className="text-2xl font-bold tracking-tight">{businessName}</h1>
-          <p className="text-sm text-neutral-500">
-            Session ends in ~{sessionLeftHrs}h ·{" "}
-            {connected && online ? "Live" : "Reconnecting…"}
+          <h1 className="mt-1 truncate text-3xl font-extrabold tracking-tight text-ink">{businessName}</h1>
+          <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
+            <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-bold ${connected && online ? "bg-brand-tint text-brand-deep" : "bg-danger-tint text-danger"}`}>
+              <span aria-hidden className={`size-2 rounded-full ${connected && online ? "bg-brand" : "bg-danger"}`} />
+              {connected && online ? "Live" : "Reconnecting…"}
+            </span>
+            <span>Session ends in ~{sessionLeftHrs}h</span>
+            {items.length > 0 && (
+              <span className="rounded-full bg-stamp-tint px-2.5 py-0.5 text-xs font-bold text-stamp">
+                {items.length} waiting
+              </span>
+            )}
           </p>
         </div>
-        <form action={counterLogout}>
+        <form action={counterLogout} className="shrink-0">
           <button
             type="submit"
-            className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium"
+            className="rounded-xl border border-line bg-card px-4 py-2.5 text-sm font-semibold text-ink-soft transition hover:border-danger/40 hover:text-danger"
           >
             Log out
           </button>
@@ -376,30 +384,30 @@ export function CounterQueue({
       </header>
 
       {(!online || !connected) && (
-        <div className="mb-4 rounded-lg bg-red-600 px-4 py-3 text-center font-semibold text-white">
+        <div role="alert" className="sticky top-3 z-50 mb-4 rounded-2xl bg-danger px-5 py-4 text-center text-base font-bold text-white shadow-lift">
           {!online
             ? "No internet — requests will appear when connection returns. Do not approve from memory."
             : "Live connection lost — reconnecting. Queue refreshes automatically."}
         </div>
       )}
       {error && (
-        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+        <div role="alert" className="mb-4 rounded-2xl border border-danger/25 bg-danger-tint px-4 py-3.5 text-sm font-medium text-danger">
           {error}
         </div>
       )}
       {showSessionExpired && (
-        <div className="mb-4 rounded-2xl border border-red-300 bg-red-50 px-4 py-5 text-center">
-          <p className="text-lg font-bold text-red-800">
+        <div role="alert" className="mb-4 rounded-3xl border-2 border-danger/40 bg-danger-tint px-5 py-6 text-center">
+          <p className="text-xl font-extrabold text-danger">
             Counter session expired
           </p>
-          <p className="mt-1 text-sm text-red-700">
+          <p className="mx-auto mt-1.5 max-w-sm text-sm leading-relaxed text-danger">
             This device can no longer approve requests (session timed out or
             the PIN was changed/disabled). Log in again with the counter PIN.
           </p>
           <form action={counterLogout} className="mt-4">
             <button
               type="submit"
-              className="rounded-xl bg-red-700 px-5 py-3 font-semibold text-white"
+              className="rounded-2xl bg-danger px-6 py-3.5 text-base font-bold text-white shadow-card transition hover:opacity-90"
             >
               Log out and log in again
             </button>
@@ -410,7 +418,7 @@ export function CounterQueue({
         <button
           type="button"
           onClick={() => load()}
-          className="mb-4 w-full rounded-xl border-2 border-neutral-900 bg-white px-4 py-3 font-semibold"
+          className="mb-4 w-full rounded-2xl border-2 border-ink bg-card px-4 py-4 text-base font-bold text-ink shadow-card transition hover:bg-cream"
         >
           Retry loading queue
         </button>
@@ -420,27 +428,28 @@ export function CounterQueue({
         <button
           type="button"
           onClick={enableSoundAndWake}
-          className="mb-4 w-full rounded-xl bg-amber-600 px-4 py-3 font-semibold text-white"
+          className="mb-5 w-full rounded-2xl border-2 border-stamp/50 bg-stamp-tint px-4 py-4 text-base font-bold text-ink shadow-card transition hover:border-stamp"
         >
           Tap to enable sound alerts + keep screen awake
         </button>
       )}
 
       {!loaded ? (
-        <p className="py-16 text-center text-neutral-500">Loading queue…</p>
+        <p className="py-20 text-center text-base font-medium text-muted" role="status">Loading queue…</p>
       ) : loadFailed && items.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-red-300 bg-white px-4 py-16 text-center">
-          <p className="text-lg font-semibold">Queue could not load</p>
-          <p className="mt-1 text-sm text-neutral-500">
+        <div className="rounded-3xl border-2 border-dashed border-danger/40 bg-card px-5 py-16 text-center">
+          <p className="text-xl font-extrabold text-ink">Queue could not load</p>
+          <p className="mx-auto mt-1.5 max-w-sm text-sm leading-relaxed text-muted">
             {showSessionExpired
               ? "Log in again above to see pending requests."
               : "Use the retry button above. Do not approve requests from memory meanwhile."}
           </p>
         </div>
       ) : items.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-neutral-300 bg-white px-4 py-16 text-center">
-          <p className="text-lg font-semibold">No pending requests</p>
-          <p className="mt-1 text-sm text-neutral-500">
+        <div className="rounded-3xl border border-dashed border-line bg-card/70 px-5 py-16 text-center">
+          <span aria-hidden className="mx-auto grid size-12 place-items-center rounded-full bg-brand-tint text-lg font-extrabold text-brand">✓</span>
+          <p className="mt-4 text-xl font-extrabold text-ink">No pending requests</p>
+          <p className="mx-auto mt-1.5 max-w-sm text-sm leading-relaxed text-muted">
             New stamp and reward requests appear here automatically
             {soundOn
               ? " with a sound alert."
@@ -448,7 +457,7 @@ export function CounterQueue({
           </p>
         </div>
       ) : (
-        <ul className="space-y-3">
+        <ul className="space-y-4">
           {items.map((item) => {
             const secondsLeft = Math.max(
               0,
@@ -456,62 +465,88 @@ export function CounterQueue({
             );
             const mmss = `${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, "0")}`;
             const isBusy = busy.has(item.id);
+            const urgent = secondsLeft < 60;
             return (
               <li
                 key={item.id}
-                className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm"
+                className={`overflow-hidden rounded-3xl border bg-card shadow-card ${
+                  urgent ? "border-danger/50 ring-4 ring-danger/15" : "border-line-soft"
+                }`}
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="text-lg leading-tight font-bold">
-                      {item.customerName}
-                      <span className="ml-2 text-sm font-medium text-neutral-500">
-                        ····{item.phoneLast4}
+                <div className="p-5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <span
+                        className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold tracking-wide uppercase ${
+                          item.kind === "stamp"
+                            ? "bg-stamp-tint text-stamp"
+                            : "bg-brand-tint text-brand-deep"
+                        }`}
+                      >
+                        {item.kind === "stamp" ? "Stamp" : "Reward"}
                       </span>
-                    </p>
-                    <p className="mt-1 text-sm text-neutral-600">
-                      {item.kind === "stamp" ? (
-                        "Stamp request"
-                      ) : (
-                        <>
-                          Redeem: <strong>{item.rewardName ?? "Reward"}</strong>
-                          {item.stampsCost ? ` (${item.stampsCost} stamps)` : ""}
-                        </>
-                      )}{" "}
-                      ·{" "}
-                      {new Date(item.requestedAt).toLocaleTimeString("en-IN", {
-                        hour: "numeric",
-                        minute: "2-digit",
-                      })}
-                    </p>
+                      <p className="mt-2.5 truncate text-2xl leading-tight font-extrabold tracking-tight text-ink">
+                        {item.customerName}
+                        <span className="ml-2 align-middle text-sm font-semibold text-muted">
+                          ····{item.phoneLast4}
+                        </span>
+                      </p>
+                      <p className="mt-1 text-[15px] text-ink-soft">
+                        {item.kind === "stamp" ? (
+                          "Stamp request"
+                        ) : (
+                          <>
+                            Redeem: <strong className="text-ink">{item.rewardName ?? "Reward"}</strong>
+                            {item.stampsCost ? ` (${item.stampsCost} stamps)` : ""}
+                          </>
+                        )}{" "}
+                        ·{" "}
+                        {new Date(item.requestedAt).toLocaleTimeString("en-IN", {
+                          hour: "numeric",
+                          minute: "2-digit",
+                        })}
+                      </p>
+                    </div>
+                    <span
+                      aria-label={`Expires in ${mmss}`}
+                      className={`shrink-0 rounded-full px-3 py-1.5 text-base font-extrabold tabular-nums ${
+                        urgent
+                          ? "animate-pulse bg-danger text-white"
+                          : secondsLeft < 120
+                            ? "bg-stamp-tint text-stamp"
+                            : "bg-cream text-ink-soft"
+                      }`}
+                    >
+                      {mmss}
+                    </span>
                   </div>
-                  <span
-                    className={`rounded-full px-2.5 py-1 text-sm font-bold tabular-nums ${
-                      secondsLeft < 60
-                        ? "bg-red-100 text-red-700"
-                        : "bg-neutral-100 text-neutral-700"
-                    }`}
+                  <div
+                    aria-hidden
+                    className="mt-4 h-1.5 overflow-hidden rounded-full bg-cream"
                   >
-                    {mmss}
-                  </span>
-                </div>
-                <div className="mt-4 grid grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() => decide(item, false)}
-                    className="rounded-xl border-2 border-red-200 bg-white px-4 py-4 text-lg font-bold text-red-700 disabled:opacity-50"
-                  >
-                    Reject
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() => decide(item, true)}
-                    className="rounded-xl bg-emerald-600 px-4 py-4 text-lg font-bold text-white disabled:opacity-50"
-                  >
-                    {isBusy ? "Working…" : "Approve"}
-                  </button>
+                    <div
+                      className={`h-full rounded-full transition-[width] duration-1000 ease-linear ${urgent ? "bg-danger" : "bg-brand"}`}
+                      style={{ width: `${Math.min(100, (secondsLeft / 300) * 100)}%` }}
+                    />
+                  </div>
+                  <div className="mt-5 grid grid-cols-2 gap-3">
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => decide(item, false)}
+                      className="rounded-2xl border-2 border-danger/35 bg-card px-4 py-5 text-xl font-extrabold text-danger transition hover:bg-danger-tint active:scale-[0.99] disabled:pointer-events-none disabled:opacity-50"
+                    >
+                      ✕ Reject
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => decide(item, true)}
+                      className="rounded-2xl bg-brand px-4 py-5 text-xl font-extrabold text-white shadow-card transition hover:bg-brand-deep active:scale-[0.99] disabled:pointer-events-none disabled:opacity-50"
+                    >
+                      {isBusy ? "Working…" : "✓ Approve"}
+                    </button>
+                  </div>
                 </div>
               </li>
             );

@@ -6,7 +6,7 @@ import {
   customerUpdateName,
 } from "@/app/actions/customer";
 import { CustomerLoginForm, StampDots } from "@/components/customer-loyalty";
-import { Notice, btnGhostCls, inputCls } from "@/components/ui";
+import { Logo, Notice, btnGhostCls, cardCls, inputCls } from "@/components/ui";
 import {
   createCustomerClient,
   getCustomerSession,
@@ -104,19 +104,17 @@ export default async function MyCardsPage({
   }
 
   return (
-    <main className="mx-auto max-w-2xl px-5 py-10">
-      <p className="text-sm font-semibold tracking-widest text-amber-700 uppercase">
-        GQR
-      </p>
-      <h1 className="mt-1 text-3xl font-bold tracking-tight">My cards</h1>
+    <main className="mx-auto w-full max-w-2xl px-5 py-10 sm:py-14">
+      <Logo />
+      <h1 className="mt-6 text-[32px] font-extrabold tracking-tight text-ink">My cards</h1>
       <div className="mt-4 space-y-3">
         {params.error && <Notice tone="error">{params.error}</Notice>}
         {params.notice && <Notice tone="success">{params.notice}</Notice>}
       </div>
 
       {!customer ? (
-        <section className="mt-6 rounded-2xl border border-amber-200 bg-amber-50/60 p-5">
-          <p className="mb-4 text-neutral-600">
+        <section className={`${cardCls} mt-6 border-stamp/25 p-5 sm:p-6`}>
+          <p className="mb-5 leading-relaxed text-ink-soft">
             Your stamp cards from every GQR shop live here, each with its own
             balance.
           </p>
@@ -128,35 +126,42 @@ export default async function MyCardsPage({
         </section>
       ) : (
         <>
-          <p className="mt-3 text-neutral-600">
+          <p className="mt-2 text-[15px] text-muted">
             {customer.name ? `${customer.name} · ` : ""}
             {customer.phone_e164}
           </p>
           {cards.length === 0 ? (
-            <p className="mt-6 text-neutral-600">
-              No cards yet. Scan a shop&apos;s GQR code and collect your first
-              stamp — the card will appear here.
-            </p>
+            <div className="mt-8 rounded-3xl border border-dashed border-line bg-card/70 px-5 py-14 text-center">
+              <span aria-hidden className="mx-auto grid size-12 place-items-center rounded-full bg-stamp-tint text-lg font-extrabold text-stamp">★</span>
+              <p className="mx-auto mt-4 max-w-sm leading-relaxed text-ink-soft">
+                No cards yet. Scan a shop&apos;s GQR code and collect your first
+                stamp — the card will appear here.
+              </p>
+            </div>
           ) : (
-            <ul className="mt-6 space-y-4">
+            <ul className="mt-8 space-y-5">
               {cards.map((card) => (
                 <li
                   key={card.businessId}
-                  className="rounded-2xl border border-neutral-200 bg-white p-5"
+                  className={`${cardCls} p-5 sm:p-6`}
                 >
-                  <div className="flex items-center gap-3">
-                    {card.logoUrl && (
+                  <div className="flex items-center gap-4">
+                    {card.logoUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={card.logoUrl}
                         alt=""
                         loading="lazy"
-                        className="h-11 w-11 rounded-xl object-cover"
+                        className="size-14 shrink-0 rounded-2xl object-cover"
                       />
+                    ) : (
+                      <span aria-hidden className="grid size-14 shrink-0 place-items-center rounded-2xl bg-brand text-xl font-extrabold text-white">
+                        {card.name.charAt(0).toUpperCase()}
+                      </span>
                     )}
                     <div className="min-w-0 flex-1">
-                      <p className="font-bold">{card.name}</p>
-                      <p className="text-sm text-neutral-500">
+                      <p className="truncate text-lg font-extrabold tracking-tight text-ink">{card.name}</p>
+                      <p className="mt-0.5 text-sm text-muted">
                         {card.balance} stamps
                         {card.totalEarned > card.balance &&
                           ` · ${card.totalEarned} earned all-time`}
@@ -167,22 +172,33 @@ export default async function MyCardsPage({
                     {card.status === "active" ? (
                       <Link
                         href={`/shop/${card.slug}`}
-                        className="shrink-0 text-sm font-medium text-amber-800 underline"
+                        className={`${btnGhostCls} shrink-0 rounded-full px-4`}
                       >
                         Open shop
                       </Link>
                     ) : (
-                      <span className="shrink-0 text-xs text-neutral-400">
+                      <span className="shrink-0 rounded-full bg-cream px-2.5 py-1 text-xs font-semibold text-muted">
                         Shop not live
                       </span>
                     )}
                   </div>
-                  <div className="mt-3">
+                  <div className="mt-5 rounded-2xl bg-cream/60 p-4">
                     <StampDots balance={card.balance} required={card.stampsRequired} />
+                    <div aria-hidden className="mt-4 h-2 overflow-hidden rounded-full bg-line-soft">
+                      <div
+                        className="h-full rounded-full bg-stamp"
+                        style={{ width: `${Math.min(100, card.stampsRequired > 0 ? (card.balance / card.stampsRequired) * 100 : 0)}%` }}
+                      />
+                    </div>
+                    <p className="mt-2.5 text-[13px] font-medium text-ink-soft">
+                      {card.balance >= card.stampsRequired
+                        ? `Full card of ${card.stampsRequired} — check the shop page for rewards.`
+                        : `${card.stampsRequired - card.balance} more for a full card of ${card.stampsRequired}.`}
+                    </p>
                   </div>
                   <form
                     action={customerSetConsent}
-                    className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-neutral-100 pt-3"
+                    className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-line-soft pt-4"
                   >
                     <input type="hidden" name="return_to" value="/my-cards" />
                     <input type="hidden" name="business_id" value={card.businessId} />
@@ -191,7 +207,7 @@ export default async function MyCardsPage({
                       name="opt_in"
                       value={card.consentOptIn ? "false" : "true"}
                     />
-                    <p className="text-sm text-neutral-600">
+                    <p className="text-sm font-medium text-ink-soft">
                       {card.consentOptIn
                         ? "Offers on WhatsApp: on"
                         : "Offers on WhatsApp: off"}
@@ -205,8 +221,8 @@ export default async function MyCardsPage({
             </ul>
           )}
 
-          <section className="mt-8 rounded-2xl border border-neutral-200 bg-white p-5">
-            <h2 className="mb-3 font-bold">Your details</h2>
+          <section className={`${cardCls} mt-8 p-5 sm:p-6`}>
+            <h2 className="mb-4 text-base font-extrabold tracking-tight text-ink">Your details</h2>
             <form action={customerUpdateName} className="flex gap-2">
               <input type="hidden" name="return_to" value="/my-cards" />
               <input
@@ -221,16 +237,16 @@ export default async function MyCardsPage({
                 Save
               </button>
             </form>
-            <div className="mt-4 flex flex-wrap gap-4">
+            <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2 border-t border-line-soft pt-4">
               <form action={customerLogout}>
                 <input type="hidden" name="return_to" value="/my-cards" />
-                <button className="text-sm font-medium text-neutral-600 underline" type="submit">
+                <button className="py-1 text-sm font-semibold text-muted underline-offset-4 hover:text-ink hover:underline" type="submit">
                   Sign out
                 </button>
               </form>
               <form action={customerLogoutEverywhere}>
                 <input type="hidden" name="return_to" value="/my-cards" />
-                <button className="text-sm font-medium text-red-700 underline" type="submit">
+                <button className="py-1 text-sm font-semibold text-danger underline-offset-4 hover:underline" type="submit">
                   Sign out on all devices
                 </button>
               </form>

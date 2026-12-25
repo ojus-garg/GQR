@@ -8,8 +8,8 @@ import { updateBusinessImages } from "@/app/actions/menu";
 import { ImageUpload } from "@/components/image-upload";
 import { ShopQrSection } from "@/components/shop-qr";
 import {
-  Field, Notice, SetupNotice, Shell, StatusBadge, btnCls,
-  categoryLabel, formatDate, inputCls,
+  Field, Notice, SetupNotice, Shell, StatusBadge, btnCls, btnGhostCls,
+  cardCls, categoryLabel, formatDate, inputCls,
 } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { isSupabaseConfigured } from "@/lib/env";
@@ -43,7 +43,7 @@ type Business = {
 function ProfileFields({ b }: { b?: Business }) {
   const social = b?.social_links ?? {};
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
+    <div className="grid gap-4 sm:grid-cols-2 sm:gap-5">
       <Field label="Business name *">
         <input className={inputCls} name="name" required defaultValue={b?.name ?? ""} />
       </Field>
@@ -92,7 +92,13 @@ export default async function OwnerPage({
   const params = await searchParams;
   if (!isSupabaseConfigured())
     return (
-      <Shell title="Business owner">
+      <Shell title="Business owner" nav={[
+          { href: "/owner", label: "Overview", active: true },
+          { href: "/owner/menu", label: "Menu" },
+          { href: "/owner/loyalty", label: "Loyalty" },
+          { href: "/owner/customers", label: "Customers" },
+          { href: "/owner/qr", label: "QR" },
+        ]}>
         <SetupNotice />
       </Shell>
     );
@@ -151,8 +157,20 @@ export default async function OwnerPage({
   const catalogueNoun = selected?.category === "food_drink" ? "menu" : "services";
 
   return (
-    <Shell title="Business owner" email={user.email}>
-      <div className="space-y-6">
+    <Shell title="Business owner" email={user.email} nav={selected ? [
+          { href: `/owner?b=${selected.id}`, label: "Overview", active: true },
+          { href: `/owner/menu?b=${selected.id}`, label: "Menu" },
+          { href: `/owner/loyalty?b=${selected.id}`, label: "Loyalty" },
+          { href: `/owner/customers?b=${selected.id}`, label: "Customers" },
+          { href: `/owner/qr?b=${selected.id}`, label: "QR" },
+        ] : [
+          { href: "/owner", label: "Overview", active: true },
+          { href: "/owner/menu", label: "Menu" },
+          { href: "/owner/loyalty", label: "Loyalty" },
+          { href: "/owner/customers", label: "Customers" },
+          { href: "/owner/qr", label: "QR" },
+        ]}>
+      <div className="space-y-5 sm:space-y-6">
         {params.error && <Notice tone="error">{params.error === "not-admin" ? "That area is for platform admins." : params.error}</Notice>}
         {params.notice === "created" && <Notice tone="success">Business registered — it is now pending approval.</Notice>}
         {params.notice === "saved" && <Notice tone="success">Profile saved.</Notice>}
@@ -161,10 +179,12 @@ export default async function OwnerPage({
         )}
 
         {list.length > 1 && (
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-[0.1em] text-muted">Business</span>
             {list.map((b) => (
               <Link key={b.id} href={`/owner?b=${b.id}`}
-                className={`rounded-full border px-3 py-1.5 text-sm ${b.id === selected?.id ? "border-neutral-900 bg-neutral-900 text-white" : "border-neutral-300 bg-white"}`}>
+                aria-current={b.id === selected?.id ? "true" : undefined}
+                className={`rounded-full border px-3.5 py-1.5 text-sm font-semibold transition ${b.id === selected?.id ? "border-brand bg-brand text-white shadow-card" : "border-line bg-card text-ink-soft hover:border-brand/40 hover:text-brand"}`}>
                 {b.name}
               </Link>
             ))}
@@ -173,43 +193,46 @@ export default async function OwnerPage({
 
         {selected && !showRegister ? (
           <>
-            <section className="rounded-2xl border border-neutral-200 bg-white p-5">
+            <section className={`${cardCls} p-5 sm:p-6`}>
               <div className="flex flex-wrap items-center gap-3">
-                <h2 className="text-xl font-bold">{selected.name}</h2>
+                <h2 className="text-2xl font-extrabold tracking-tight text-ink">{selected.name}</h2>
                 <StatusBadge status={selected.status} />
-                <span className="text-sm text-neutral-500">{categoryLabel(selected.category)}</span>
+                <span className="rounded-full bg-cream px-2.5 py-1 text-xs font-bold text-ink-soft">{categoryLabel(selected.category)}</span>
               </div>
-              <p className="mt-2 text-sm text-neutral-600">{statusCopy(selected.status, selected.category)}</p>
-              <dl className="mt-4 grid gap-2 text-sm sm:grid-cols-3">
-                <div><dt className="text-neutral-500">Public URL</dt>
-                  <dd>{selected.status === "active"
-                    ? <Link className="text-amber-700 underline" href={`/shop/${selected.slug}`}>/shop/{selected.slug}</Link>
+              <p className="mt-2.5 max-w-2xl text-sm leading-relaxed text-ink-soft">{statusCopy(selected.status, selected.category)}</p>
+              <dl className="mt-5 grid gap-3 text-sm sm:grid-cols-3">
+                <div className="rounded-xl bg-cream/60 px-4 py-3"><dt className="text-[11px] font-bold uppercase tracking-[0.08em] text-muted">Public URL</dt>
+                  <dd className="mt-1 font-semibold break-all text-ink">{selected.status === "active"
+                    ? <Link className="font-semibold text-brand underline decoration-brand/30 underline-offset-2 transition hover:decoration-brand" href={`/shop/${selected.slug}`}>/shop/{selected.slug}</Link>
                     : `/shop/${selected.slug} (after approval)`}</dd></div>
-                <div><dt className="text-neutral-500">Registered</dt><dd>{formatDate(selected.created_at)}</dd></div>
-                <div><dt className="text-neutral-500">Subscription</dt>
-                  <dd>{subscription
+                <div className="rounded-xl bg-cream/60 px-4 py-3"><dt className="text-[11px] font-bold uppercase tracking-[0.08em] text-muted">Registered</dt><dd className="mt-1 font-semibold text-ink">{formatDate(selected.created_at)}</dd></div>
+                <div className="rounded-xl bg-cream/60 px-4 py-3"><dt className="text-[11px] font-bold uppercase tracking-[0.08em] text-muted">Subscription</dt>
+                  <dd className="mt-1 font-semibold text-ink">{subscription
                     ? `${(subscription.subscription_plans as unknown as { name: string } | null)?.name ?? "Plan"} · ${subscription.status} · till ${formatDate(subscription.ends_at)}`
                     : "None assigned yet"}</dd></div>
               </dl>
               <p className="mt-4 text-sm">
-                <Link className="font-medium text-amber-700 underline" href="/owner?new=1">
+                <Link className="font-semibold text-brand underline decoration-brand/30 underline-offset-2 transition hover:decoration-brand" href="/owner?new=1">
                   Register another business
                 </Link>
               </p>
             </section>
 
-            <section className="rounded-2xl border border-neutral-200 bg-white p-5">
-              <h2 className="mb-1 font-bold">{selected.category === "food_drink" ? "Menu, offers & today's special" : "Services, offers & featured service"}</h2>
-              <p className="mb-4 text-sm text-neutral-500">Categories, prices, photos, offers — this is what customers see on your public page.</p>
+            <section className={`${cardCls} p-5 sm:p-6`}>
+              <h2 className="mb-1 text-lg font-bold tracking-tight text-ink">{selected.category === "food_drink" ? "Menu, offers & today's special" : "Services, offers & featured service"}</h2>
+              <p className="mb-4 text-sm text-muted">Categories, prices, photos, offers — this is what customers see on your public page.</p>
               <div className="flex flex-wrap gap-2">
                 <Link className={btnCls} href={`/owner/menu?b=${selected.id}`}>
                   Manage {selected.category === "food_drink" ? "menu" : "services"}
                 </Link>
-                <Link className={btnCls} href={`/owner/loyalty?b=${selected.id}`}>
+                <Link className={btnGhostCls} href={`/owner/loyalty?b=${selected.id}`}>
                   Loyalty &amp; rewards
                 </Link>
-                <Link className={btnCls} href={`/owner/customers?b=${selected.id}`}>
+                <Link className={btnGhostCls} href={`/owner/customers?b=${selected.id}`}>
                   Customers
+                </Link>
+                <Link className={btnGhostCls} href={`/owner/qr?b=${selected.id}`}>
+                  Shop QR
                 </Link>
               </div>
             </section>
@@ -222,8 +245,8 @@ export default async function OwnerPage({
               category={selected.category}
             />
 
-            <section className="rounded-2xl border border-neutral-200 bg-white p-5">
-              <h2 className="mb-4 font-bold">Logo &amp; cover photo</h2>
+            <section className={`${cardCls} p-5 sm:p-6`}>
+              <h2 className="mb-4 text-lg font-bold tracking-tight text-ink">Logo &amp; cover photo</h2>
               <form action={updateBusinessImages} className="grid gap-4 sm:grid-cols-2">
                 <input type="hidden" name="business_id" value={selected.id} />
                 <ImageUpload businessId={selected.id} kind="logo" name="logo_url" label="Logo" initial={selected.logo_url ?? ""} />
@@ -234,9 +257,9 @@ export default async function OwnerPage({
               </form>
             </section>
 
-            <section className="rounded-2xl border border-neutral-200 bg-white p-5">
-              <h2 className="mb-1 font-bold">Opening hours &amp; {catalogueNoun} visibility</h2>
-              <p className="mb-4 text-sm text-neutral-500">
+            <section className={`${cardCls} p-5 sm:p-6`}>
+              <h2 className="mb-1 text-lg font-bold tracking-tight text-ink">Opening hours &amp; {catalogueNoun} visibility</h2>
+              <p className="mb-4 text-sm text-muted">
                 {hours.length
                   ? "Prefilled with your current hours. Saving applies the same open/close times to every day that is not ticked closed."
                   : "No hours set yet — set them here and they will show on your public page."}
@@ -255,12 +278,12 @@ export default async function OwnerPage({
                   </Field>
                 </div>
                 <fieldset>
-                  <legend className="text-sm font-medium text-neutral-700">Closed on</legend>
+                  <legend className="text-[13px] font-semibold tracking-wide text-ink-soft">Closed on</legend>
                   <div className="mt-2 flex flex-wrap gap-3">
                     {DAYS.map((day, i) => (
-                      <label key={day} className="flex items-center gap-1.5 text-sm">
+                      <label key={day} className="flex cursor-pointer items-center gap-2 rounded-full border border-line bg-card px-3 py-1.5 text-sm font-medium text-ink-soft transition hover:border-brand/40 has-checked:border-brand has-checked:bg-brand-tint has-checked:text-brand-deep">
                         <input
-                          type="checkbox"
+                          type="checkbox" className="size-4 shrink-0 accent-brand"
                           name="closed_days"
                           value={i}
                           defaultChecked={closedDaySet.has(i)}
@@ -272,17 +295,17 @@ export default async function OwnerPage({
                 </fieldset>
                 <button className={btnCls} type="submit">Save hours</button>
               </form>
-              <form action={setMenuVisible} className="mt-5 border-t border-neutral-100 pt-4">
+              <form action={setMenuVisible} className="mt-6 border-t border-line-soft pt-5">
                 <input type="hidden" name="business_id" value={selected.id} />
                 <input type="hidden" name="menu_visible" value={String(!menuVisible)} />
-                <p className="mb-2 text-sm text-neutral-600">
+                <p className="mb-2 text-sm text-ink-soft">
                   Your {catalogueNoun}{" "}
                   {selected.category === "food_drink"
                     ? menuVisible ? "is" : "is not"
                     : menuVisible ? "are" : "are not"}{" "}
                   currently visible on your public page.
                 </p>
-                <button className={btnCls} type="submit">
+                <button className={btnGhostCls} type="submit">
                   {menuVisible
                     ? `Hide ${catalogueNoun} from public page`
                     : `Show ${catalogueNoun} on public page`}
@@ -290,11 +313,11 @@ export default async function OwnerPage({
               </form>
             </section>
 
-            <section className="rounded-2xl border border-neutral-200 bg-white p-5">
-              <h2 className="mb-1 font-bold">Counter PIN</h2>
-              <p className="mb-4 text-sm text-neutral-500">
+            <section className={`${cardCls} p-5 sm:p-6`}>
+              <h2 className="mb-1 text-lg font-bold tracking-tight text-ink">Counter PIN</h2>
+              <p className="mb-4 text-sm text-muted">
                 Staff open{" "}
-                <Link className="text-amber-700 underline" href={`/counter?shop=${selected.slug}`}>
+                <Link className="font-semibold text-brand underline decoration-brand/30 underline-offset-2 transition hover:decoration-brand" href={`/counter?shop=${selected.slug}`}>
                   /counter?shop={selected.slug}
                 </Link>{" "}
                 on the counter phone and log in with this PIN to approve stamps
@@ -326,7 +349,7 @@ export default async function OwnerPage({
                 <form action={setCounterPinActive} className="mt-3">
                   <input type="hidden" name="business_id" value={selected.id} />
                   <input type="hidden" name="active" value={pinStatus.is_active ? "false" : "true"} />
-                  <button className="text-sm font-medium text-red-700 underline" type="submit">
+                  <button className="text-sm font-semibold text-danger underline decoration-danger/30 underline-offset-2 transition hover:decoration-danger" type="submit">
                     {pinStatus.is_active
                       ? "Disable counter login (cuts off logged-in devices)"
                       : "Enable counter login"}
@@ -335,8 +358,8 @@ export default async function OwnerPage({
               )}
             </section>
 
-            <section className="rounded-2xl border border-neutral-200 bg-white p-5">
-              <h2 className="mb-4 font-bold">Business profile</h2>
+            <section className={`${cardCls} p-5 sm:p-6`}>
+              <h2 className="mb-4 text-lg font-bold tracking-tight text-ink">Business profile</h2>
               <form action={updateBusinessProfile} className="space-y-4">
                 <input type="hidden" name="business_id" value={selected.id} />
                 <ProfileFields b={selected} />
@@ -345,17 +368,17 @@ export default async function OwnerPage({
             </section>
           </>
         ) : (
-          <section className="rounded-2xl border border-neutral-200 bg-white p-5">
-            <h2 className="mb-1 font-bold">
+          <section className={`${cardCls} p-5 sm:p-6`}>
+            <h2 className="mb-1 text-lg font-bold tracking-tight text-ink">
               {selected ? "Register another business" : "Register your business"}
             </h2>
-            <p className="mb-4 text-sm text-neutral-500">
+            <p className="mb-4 text-sm text-muted">
               The new business stays pending until approved. You can add its
               logo, menu or services, and offers right after registering.
               {selected && (
                 <>
                   {" "}
-                  <Link className="font-medium text-amber-700 underline" href={`/owner?b=${selected.id}`}>
+                  <Link className="font-semibold text-brand underline decoration-brand/30 underline-offset-2 transition hover:decoration-brand" href={`/owner?b=${selected.id}`}>
                     Back to {selected.name}
                   </Link>
                 </>
@@ -374,11 +397,11 @@ export default async function OwnerPage({
                 <Field label="Closes at"><input className={inputCls} name="closes_at" type="time" /></Field>
               </div>
               <fieldset>
-                <legend className="text-sm font-medium text-neutral-700">Closed on</legend>
+                <legend className="text-[13px] font-semibold tracking-wide text-ink-soft">Closed on</legend>
                 <div className="mt-2 flex flex-wrap gap-3">
                   {DAYS.map((day, i) => (
-                    <label key={day} className="flex items-center gap-1.5 text-sm">
-                      <input type="checkbox" name="closed_days" value={i} /> {day}
+                    <label key={day} className="flex cursor-pointer items-center gap-2 rounded-full border border-line bg-card px-3 py-1.5 text-sm font-medium text-ink-soft transition hover:border-brand/40 has-checked:border-brand has-checked:bg-brand-tint has-checked:text-brand-deep">
+                      <input type="checkbox" className="size-4 shrink-0 accent-brand" name="closed_days" value={i} /> {day}
                     </label>
                   ))}
                 </div>

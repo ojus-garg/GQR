@@ -1,5 +1,7 @@
-import Link from "next/link";
-import { Notice, SetupNotice, Shell } from "@/components/ui";
+import {
+  Notice, SetupNotice, Shell, StatCard, cardCls, tableWrapCls, tdCls,
+  thCls,
+} from "@/components/ui";
 import { requireAdmin } from "@/lib/auth";
 import { isSupabaseConfigured } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
@@ -21,7 +23,10 @@ const RATE_PAISE: Record<string, number> = {
 
 export default async function AdminMessagesPage() {
   if (!isSupabaseConfigured())
-    return <Shell title="Messaging"><SetupNotice /></Shell>;
+    return <Shell title="Messaging" nav={[
+          { href: "/admin", label: "Businesses" },
+          { href: "/admin/messages", label: "Messages", active: true },
+        ]}><SetupNotice /></Shell>;
   const user = await requireAdmin();
   const supabase = await createClient();
 
@@ -61,11 +66,11 @@ export default async function AdminMessagesPage() {
   const configured = isWhatsAppConfigured();
 
   return (
-    <Shell title="Messaging" email={user.email}>
-      <div className="space-y-6">
-        <p className="text-sm text-neutral-500">
-          <Link className="underline" href="/admin">← Platform admin</Link>
-        </p>
+    <Shell title="Messaging" email={user.email} nav={[
+          { href: "/admin", label: "Businesses" },
+          { href: "/admin/messages", label: "Messages", active: true },
+        ]}>
+      <div className="space-y-5 sm:space-y-6">
         {!configured && (
           <Notice tone="error">
             WhatsApp provider is not configured ({whatsappProvider().configProblem()}).
@@ -73,21 +78,20 @@ export default async function AdminMessagesPage() {
           </Notice>
         )}
         <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {[
-            ["Queued / sending", rows.filter((r) => ["queued", "sending"].includes(r.status)).length],
-            ["Sent / delivered", rows.filter((r) => ["sent", "delivered"].includes(r.status)).length],
-            ["Failed", rows.filter((r) => r.status === "failed").length],
-            ["OTP codes sent", otpSent ?? 0],
-          ].map(([label, value]) => (
-            <div key={label} className="rounded-2xl border border-neutral-200 bg-white p-4">
-              <p className="text-2xl font-bold">{value}</p>
-              <p className="text-xs text-neutral-500">{label}</p>
-            </div>
+          {(
+            [
+              ["Queued / sending", rows.filter((r) => ["queued", "sending"].includes(r.status)).length],
+              ["Sent / delivered", rows.filter((r) => ["sent", "delivered"].includes(r.status)).length],
+              ["Failed", rows.filter((r) => r.status === "failed").length],
+              ["OTP codes sent", otpSent ?? 0],
+            ] as const
+          ).map(([label, value]) => (
+            <StatCard key={label} label={label} value={value} />
           ))}
         </section>
-        <p className="text-sm text-neutral-600">
+        <p className={`${cardCls} px-5 py-4 text-sm leading-relaxed text-ink-soft`}>
           Estimated messaging cost:{" "}
-          <strong>₹{(estPaise / 100).toFixed(2)}</strong> (estimate only —
+          <strong className="text-base font-extrabold text-ink">₹{(estPaise / 100).toFixed(2)}</strong> (estimate only —
           authentication ₹{(RATE_PAISE.authentication / 100).toFixed(2)}/msg,
           utility ₹{(RATE_PAISE.utility / 100).toFixed(2)}/msg, marketing
           ₹{(RATE_PAISE.marketing / 100).toFixed(2)}/msg from env rates;
@@ -99,49 +103,49 @@ export default async function AdminMessagesPage() {
           ; the OTP count is all-time, and per-shop costs exclude OTPs.
         </p>
 
-        <section className="rounded-2xl border border-neutral-200 bg-white p-5">
-          <h2 className="mb-3 font-bold">By category and status</h2>
+        <section className={`${cardCls} p-5 sm:p-6`}>
+          <h2 className="mb-3 text-lg font-bold tracking-tight text-ink">By category and status</h2>
           {byCatStatus.size === 0 ? (
-            <p className="text-sm text-neutral-500">No queued messages yet.</p>
+            <p className="rounded-xl border border-dashed border-line bg-cream/50 px-4 py-6 text-center text-sm text-muted">No queued messages yet.</p>
           ) : (
-            <ul className="space-y-1 text-sm">
+            <ul className="divide-y divide-line-soft text-sm">
               {[...byCatStatus.entries()].sort().map(([k, v]) => (
-                <li key={k} className="flex justify-between border-b border-neutral-100 py-1">
-                  <span className="capitalize">{k}</span><strong>{v}</strong>
+                <li key={k} className="flex justify-between py-2.5">
+                  <span className="capitalize text-ink-soft">{k}</span><strong className="text-ink">{v}</strong>
                 </li>
               ))}
             </ul>
           )}
         </section>
 
-        <section className="rounded-2xl border border-neutral-200 bg-white p-5">
-          <h2 className="mb-3 font-bold">By shop</h2>
+        <section className={`${cardCls} p-5 sm:p-6`}>
+          <h2 className="mb-3 text-lg font-bold tracking-tight text-ink">By shop</h2>
           {byShop.size === 0 ? (
-            <p className="text-sm text-neutral-500">No shop messaging yet.</p>
+            <p className="rounded-xl border border-dashed border-line bg-cream/50 px-4 py-6 text-center text-sm text-muted">No shop messaging yet.</p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[520px] text-left text-sm">
-                <thead className="border-b border-neutral-200 text-neutral-500">
+            <div className={tableWrapCls}>
+              <table className="w-full min-w-[560px] text-left">
+                <thead className="border-b border-line-soft bg-cream/60">
                   <tr>
-                    <th className="px-3 py-2 font-medium">Shop</th>
-                    <th className="px-3 py-2 font-medium">Total</th>
-                    <th className="px-3 py-2 font-medium">Sent</th>
-                    <th className="px-3 py-2 font-medium">Queued</th>
-                    <th className="px-3 py-2 font-medium">Failed</th>
-                    <th className="px-3 py-2 font-medium">Est. cost</th>
+                    <th className={thCls}>Shop</th>
+                    <th className={thCls}>Total</th>
+                    <th className={thCls}>Sent</th>
+                    <th className={thCls}>Queued</th>
+                    <th className={thCls}>Failed</th>
+                    <th className={thCls}>Est. cost</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody className="divide-y divide-line-soft">
                   {[...byShop.entries()].map(([id, s]) => (
-                    <tr key={id} className="border-b border-neutral-100">
-                      <td className="px-3 py-2 font-medium">
+                    <tr key={id} className="transition hover:bg-cream/50">
+                      <td className={`${tdCls} font-bold text-ink`}>
                         {id === "platform" ? "Platform" : nameById.get(id) ?? id}
                       </td>
-                      <td className="px-3 py-2">{s.total}</td>
-                      <td className="px-3 py-2">{s.sent}</td>
-                      <td className="px-3 py-2">{s.queued}</td>
-                      <td className="px-3 py-2">{s.failed}</td>
-                      <td className="px-3 py-2">₹{(s.estPaise / 100).toFixed(2)}</td>
+                      <td className={tdCls}>{s.total}</td>
+                      <td className={tdCls}>{s.sent}</td>
+                      <td className={tdCls}>{s.queued}</td>
+                      <td className={tdCls}>{s.failed}</td>
+                      <td className={`${tdCls} font-semibold text-ink`}>₹{(s.estPaise / 100).toFixed(2)}</td>
                     </tr>
                   ))}
                 </tbody>

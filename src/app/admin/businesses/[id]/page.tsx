@@ -5,7 +5,7 @@ import {
 } from "@/app/actions/admin";
 import {
   Field, Notice, SetupNotice, Shell, StatusBadge, btnCls, btnGhostCls,
-  categoryLabel, formatDate, inputCls,
+  cardCls, categoryLabel, formatDate, inputCls,
 } from "@/components/ui";
 import { requireAdmin } from "@/lib/auth";
 import { isSupabaseConfigured } from "@/lib/env";
@@ -47,7 +47,10 @@ export default async function AdminBusinessPage({
   const sp = await searchParams;
   if (!isSupabaseConfigured())
     return (
-      <Shell title="Business detail">
+      <Shell title="Business detail" nav={[
+          { href: "/admin", label: "Businesses", active: true },
+          { href: "/admin/messages", label: "Messages" },
+        ]}>
         <SetupNotice />
       </Shell>
     );
@@ -84,39 +87,43 @@ export default async function AdminBusinessPage({
   const social = (b.social_links ?? {}) as Record<string, string>;
 
   return (
-    <Shell title={b.name} email={user.email}>
-      <div className="space-y-6">
-        <Link className="text-sm text-amber-700 underline" href="/admin">← All businesses</Link>
+    <Shell title={b.name} email={user.email} nav={[
+          { href: "/admin", label: "Businesses", active: true },
+          { href: "/admin/messages", label: "Messages" },
+        ]}>
+      <div className="space-y-5 sm:space-y-6">
+        <Link className={btnGhostCls} href="/admin">← All businesses</Link>
         {sp.error && <Notice tone="error">{sp.error}</Notice>}
         {sp.notice && <Notice tone="success">Done: {sp.notice.replace(/-/g, " ")}.</Notice>}
 
-        <section className="rounded-2xl border border-neutral-200 bg-white p-5">
+        <section className={`${cardCls} p-5 sm:p-6`}>
           <div className="flex flex-wrap items-center gap-3">
             <StatusBadge status={b.status} />
-            <span className="text-sm text-neutral-500">{categoryLabel(b.category)} · /shop/{b.slug}</span>
+            <span className="rounded-full bg-cream px-2.5 py-1 text-xs font-bold text-ink-soft">{categoryLabel(b.category)}</span>
+            <span className="text-sm font-medium text-muted">/shop/{b.slug}</span>
             {b.status === "active" && (
-              <Link className="text-sm text-amber-700 underline" href={`/shop/${b.slug}`}>View public page</Link>
+              <Link className="ml-auto text-sm font-semibold text-brand underline decoration-brand/30 underline-offset-2 transition hover:decoration-brand" href={`/shop/${b.slug}`}>View public page</Link>
             )}
           </div>
-          <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
-            <div><dt className="text-neutral-500">Description</dt><dd>{b.description || "—"}</dd></div>
-            <div><dt className="text-neutral-500">Address</dt>
-              <dd>{[b.address, b.city, b.state].filter(Boolean).join(", ") || "—"}</dd></div>
-            <div><dt className="text-neutral-500">Phone</dt><dd>{b.phone_e164 || "—"}</dd></div>
-            <div><dt className="text-neutral-500">Customers joined</dt><dd>{customers ?? 0}</dd></div>
-            <div><dt className="text-neutral-500">Registered</dt><dd>{formatDate(b.created_at)}</dd></div>
-            <div><dt className="text-neutral-500">Links</dt>
-              <dd className="space-x-2">
-                {b.google_maps_url && <a className="text-amber-700 underline" href={b.google_maps_url}>Maps</a>}
-                {b.google_review_url && <a className="text-amber-700 underline" href={b.google_review_url}>Reviews</a>}
+          <dl className="mt-5 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+            <div className="rounded-xl bg-cream/60 px-4 py-3"><dt className="text-[11px] font-bold uppercase tracking-[0.08em] text-muted">Description</dt><dd className="mt-1 font-medium text-ink">{b.description || "—"}</dd></div>
+            <div className="rounded-xl bg-cream/60 px-4 py-3"><dt className="text-[11px] font-bold uppercase tracking-[0.08em] text-muted">Address</dt>
+              <dd className="mt-1 font-medium text-ink">{[b.address, b.city, b.state].filter(Boolean).join(", ") || "—"}</dd></div>
+            <div className="rounded-xl bg-cream/60 px-4 py-3"><dt className="text-[11px] font-bold uppercase tracking-[0.08em] text-muted">Phone</dt><dd className="mt-1 font-medium text-ink">{b.phone_e164 || "—"}</dd></div>
+            <div className="rounded-xl bg-cream/60 px-4 py-3"><dt className="text-[11px] font-bold uppercase tracking-[0.08em] text-muted">Customers joined</dt><dd className="mt-1 text-lg font-extrabold text-ink">{customers ?? 0}</dd></div>
+            <div className="rounded-xl bg-cream/60 px-4 py-3"><dt className="text-[11px] font-bold uppercase tracking-[0.08em] text-muted">Registered</dt><dd className="mt-1 font-medium text-ink">{formatDate(b.created_at)}</dd></div>
+            <div className="rounded-xl bg-cream/60 px-4 py-3"><dt className="text-[11px] font-bold uppercase tracking-[0.08em] text-muted">Links</dt>
+              <dd className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                {b.google_maps_url && <a className="font-semibold text-brand underline decoration-brand/30 underline-offset-2 transition hover:decoration-brand" href={b.google_maps_url}>Maps</a>}
+                {b.google_review_url && <a className="font-semibold text-brand underline decoration-brand/30 underline-offset-2 transition hover:decoration-brand" href={b.google_review_url}>Reviews</a>}
                 {Object.entries(social).map(([k, v]) => (
-                  <a key={k} className="text-amber-700 underline capitalize" href={v}>{k}</a>
+                  <a key={k} className="font-semibold text-brand capitalize underline decoration-brand/30 underline-offset-2 transition hover:decoration-brand" href={v}>{k}</a>
                 ))}
                 {!b.google_maps_url && !b.google_review_url && !Object.keys(social).length && "—"}
               </dd></div>
           </dl>
 
-          <form action={setBusinessStatus} className="mt-5 flex flex-wrap items-end gap-2">
+          <form action={setBusinessStatus} className="mt-6 flex flex-wrap items-end gap-2 border-t border-line-soft pt-5">
             <input type="hidden" name="business_id" value={b.id} />
             <div className="min-w-48 flex-1">
               <Field label="Reason (optional, saved to history)">
@@ -132,19 +139,19 @@ export default async function AdminBusinessPage({
           </form>
         </section>
 
-        <section className="rounded-2xl border border-neutral-200 bg-white p-5">
-          <h2 className="mb-3 font-bold">Owner &amp; members</h2>
+        <section className={`${cardCls} p-5 sm:p-6`}>
+          <h2 className="mb-3 text-lg font-bold tracking-tight text-ink">Owner &amp; members</h2>
           {memberRows?.length ? (
-            <ul className="space-y-1.5 text-sm text-neutral-700">
+            <ul className="divide-y divide-line-soft text-sm text-ink-soft">
               {memberRows.map((m) => {
                 const profile = profileById.get(m.user_id);
                 return (
-                  <li key={m.user_id} className="flex flex-wrap justify-between gap-2">
+                  <li key={m.user_id} className="flex flex-wrap justify-between gap-2 py-2.5">
                     <span>
                       <strong className="capitalize">{m.role}</strong> ·{" "}
                       {profile?.full_name || "Name not set"}
                     </span>
-                    <span className="text-neutral-500">
+                    <span className="text-muted">
                       {profile?.phone_e164 || "No phone on profile"}
                     </span>
                   </li>
@@ -152,29 +159,29 @@ export default async function AdminBusinessPage({
               })}
             </ul>
           ) : (
-            <p className="text-sm text-neutral-500">No members found.</p>
+            <p className="rounded-xl border border-dashed border-line bg-cream/50 px-4 py-6 text-center text-sm text-muted">No members found.</p>
           )}
-          <p className="mt-3 text-xs text-neutral-500">
+          <p className="mt-3 text-xs text-muted">
             Login email is not stored on the profile — check Supabase Auth if
             you need it.
           </p>
         </section>
 
-        <section className="rounded-2xl border border-neutral-200 bg-white p-5">
-          <h2 className="mb-3 font-bold">Subscription (manual, no payments)</h2>
+        <section className={`${cardCls} p-5 sm:p-6`}>
+          <h2 className="mb-3 text-lg font-bold tracking-tight text-ink">Subscription (manual, no payments)</h2>
           {activeSub ? (
             <p className="mb-4 text-sm">
               Current: <strong>{(activeSub.subscription_plans as unknown as { name: string } | null)?.name}</strong>
               {" "}· {formatDate(activeSub.starts_at)} → {formatDate(activeSub.ends_at)}
               {new Date(activeSub.ends_at) < new Date() && (
-                <span className="ml-2 font-medium text-orange-700">lapsed — extend or reassign</span>
+                <span className="ml-2 rounded-full bg-stamp-tint px-2 py-0.5 text-xs font-bold text-stamp ring-1 ring-inset ring-stamp/25">lapsed — extend or reassign</span>
               )}
             </p>
           ) : (
-            <p className="mb-4 text-sm text-neutral-600">No active subscription.</p>
+            <p className="mb-4 text-sm text-ink-soft">No active subscription.</p>
           )}
-          <div className="grid gap-4 sm:grid-cols-3">
-            <form action={assignSubscription} className="space-y-2">
+          <div className="grid gap-4 sm:grid-cols-3 sm:gap-5">
+            <form action={assignSubscription} className="space-y-3 rounded-2xl bg-cream/50 p-4">
               <input type="hidden" name="business_id" value={b.id} />
               <Field label="Assign plan">
                 <select className={inputCls} name="plan_id" required>
@@ -190,14 +197,14 @@ export default async function AdminBusinessPage({
               </Field>
               <button className={btnCls} type="submit">Assign</button>
             </form>
-            <form action={extendSubscription} className="space-y-2">
+            <form action={extendSubscription} className="space-y-3 rounded-2xl bg-cream/50 p-4">
               <input type="hidden" name="business_id" value={b.id} />
               <Field label="Extend active by days">
                 <input className={inputCls} name="days" type="number" min={1} max={3650} required defaultValue={30} />
               </Field>
               <button className={btnGhostCls} type="submit" disabled={!activeSub}>Extend</button>
             </form>
-            <form action={suspendSubscription} className="space-y-2">
+            <form action={suspendSubscription} className="space-y-3 rounded-2xl bg-cream/50 p-4">
               <input type="hidden" name="business_id" value={b.id} />
               <Field label="Suspend subscription">
                 <input className={inputCls} disabled value={activeSub ? "Stops current plan" : "Nothing active"} readOnly />
@@ -206,9 +213,9 @@ export default async function AdminBusinessPage({
             </form>
           </div>
           {!!subs?.length && (
-            <ul className="mt-4 space-y-1 text-sm text-neutral-600">
+            <ul className="mt-5 divide-y divide-line-soft border-t border-line-soft text-sm text-ink-soft">
               {subs.map((s) => (
-                <li key={s.id}>
+                <li key={s.id} className="flex flex-wrap items-center gap-2 py-2.5">
                   {(s.subscription_plans as unknown as { name: string } | null)?.name ?? "Plan"} ·{" "}
                   <StatusBadge status={s.status} /> {formatDate(s.starts_at)} → {formatDate(s.ends_at)}
                 </li>
@@ -217,19 +224,19 @@ export default async function AdminBusinessPage({
           )}
         </section>
 
-        <section className="rounded-2xl border border-neutral-200 bg-white p-5">
-          <h2 className="mb-3 font-bold">Status history</h2>
+        <section className={`${cardCls} p-5 sm:p-6`}>
+          <h2 className="mb-3 text-lg font-bold tracking-tight text-ink">Status history</h2>
           {history?.length ? (
-            <ul className="space-y-1.5 text-sm text-neutral-700">
+            <ul className="divide-y divide-line-soft text-sm text-ink-soft">
               {history.map((h, i) => (
-                <li key={i}>
+                <li key={i} className="py-2.5">
                   {formatDate(h.created_at)}: {h.from_status ?? "new"} → <strong>{h.to_status}</strong>
                   {h.reason ? ` — ${h.reason}` : ""}
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="text-sm text-neutral-500">No history yet.</p>
+            <p className="rounded-xl border border-dashed border-line bg-cream/50 px-4 py-6 text-center text-sm text-muted">No history yet.</p>
           )}
         </section>
       </div>

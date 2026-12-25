@@ -11,7 +11,7 @@ import {
   customerUpdateName,
 } from "@/app/actions/customer";
 import { RefreshPoller } from "@/components/refresh-poller";
-import { Notice, btnCls, btnGhostCls, inputCls } from "@/components/ui";
+import { Notice, btnCls, btnGhostCls, cardCls, inputCls } from "@/components/ui";
 import { isDevCustomerLoginEnabled } from "@/lib/customer-auth";
 
 /** Shared customer loyalty UI (server-rendered; writes are server actions). */
@@ -55,19 +55,25 @@ export function StampDots({
   const filled = Math.min(balance, required);
   return (
     <div
-      className="flex flex-wrap gap-1.5"
+      className="flex flex-wrap gap-2"
+      role="img"
       aria-label={`${balance} stamps collected, ${required} for a full card`}
     >
       {Array.from({ length: required }, (_, i) => (
         <span
           key={i}
-          className={`flex h-8 w-8 items-center justify-center rounded-full border text-sm ${
+          aria-hidden
+          className={`grid size-9 place-items-center rounded-full text-sm sm:size-10 ${
             i < filled
-              ? "border-amber-600 bg-amber-500 font-bold text-white"
-              : "border-dashed border-neutral-300 text-neutral-300"
+              ? "bg-brand font-extrabold text-white shadow-card ring-2 ring-stamp-tint"
+              : "border-2 border-dashed border-line bg-cream/60 text-muted/50"
           }`}
         >
-          {i < filled ? "★" : "☆"}
+          {i < filled ? (
+            <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 12.5 9.5 18 20 6.5" /></svg>
+          ) : (
+            <span className="size-1.5 rounded-full bg-current" />
+          )}
         </span>
       ))}
     </div>
@@ -79,18 +85,18 @@ export async function CustomerLoginForm({ returnTo }: { returnTo: string }) {
   const otpPhone = (await cookies()).get("gqr_otp_phone")?.value;
   return (
     <div className="space-y-4">
-      <p className="text-sm text-neutral-600">
+      <p className="text-sm leading-relaxed text-ink-soft">
         Sign in with your mobile number to collect stamps and redeem rewards.
         We verify by WhatsApp OTP — no password, no app.
       </p>
       {otpPhone ? (
         <form action={customerOtpLogin} className="space-y-3">
           <input type="hidden" name="return_to" value={returnTo} />
-          <p className="text-sm text-neutral-600">
+          <p className="text-sm font-medium text-ink-soft">
             Code sent to …{otpPhone.slice(-4)} on WhatsApp.
           </p>
           <input
-            className={inputCls}
+            className={`${inputCls} rounded-2xl py-3.5 text-center text-xl font-bold tracking-[0.35em]`}
             name="otp"
             inputMode="numeric"
             autoComplete="one-time-code"
@@ -105,7 +111,7 @@ export async function CustomerLoginForm({ returnTo }: { returnTo: string }) {
             placeholder="Your name (optional)"
             aria-label="Your name"
           />
-          <button className={`${btnCls} w-full py-3`} type="submit">
+          <button className={`${btnCls} w-full rounded-2xl py-3.5 text-base`} type="submit">
             Verify and sign in
           </button>
         </form>
@@ -120,13 +126,13 @@ export async function CustomerLoginForm({ returnTo }: { returnTo: string }) {
             </button>
           </form>
           <details>
-            <summary className="cursor-pointer text-sm font-medium text-amber-800 underline">
+            <summary className="cursor-pointer py-1 text-sm font-semibold text-brand underline-offset-4 hover:underline">
               Use a different number
             </summary>
             <form action={customerRequestOtp} className="mt-3 space-y-3">
               <input type="hidden" name="return_to" value={returnTo} />
               <input
-                className={inputCls}
+                className={`${inputCls} rounded-2xl py-3.5 text-base`}
                 name="phone"
                 inputMode="tel"
                 autoComplete="tel"
@@ -137,7 +143,7 @@ export async function CustomerLoginForm({ returnTo }: { returnTo: string }) {
               <button className={`${btnGhostCls} w-full`} type="submit">
                 Send code to this number
               </button>
-              <p className="text-xs text-neutral-500">
+              <p className="text-xs leading-relaxed text-muted">
                 This replaces the pending number. The old code stops being
                 usable once the new one is sent, and expires on its own
                 within 5 minutes either way.
@@ -150,7 +156,7 @@ export async function CustomerLoginForm({ returnTo }: { returnTo: string }) {
         <form action={customerRequestOtp} className="space-y-3">
           <input type="hidden" name="return_to" value={returnTo} />
           <input
-            className={inputCls}
+            className={`${inputCls} rounded-2xl py-3.5 text-base`}
             name="phone"
             inputMode="tel"
             autoComplete="tel"
@@ -158,22 +164,22 @@ export async function CustomerLoginForm({ returnTo }: { returnTo: string }) {
             placeholder="Mobile number"
             aria-label="Mobile number"
           />
-          <button className={`${btnCls} w-full py-3`} type="submit">
+          <button className={`${btnCls} w-full rounded-2xl py-3.5 text-base`} type="submit">
             Send WhatsApp OTP
           </button>
         </form>
       )}
-      <p className="text-xs text-neutral-500">
+      <p className="text-xs leading-relaxed text-muted">
         If WhatsApp sign-in is not live yet, the shop can still add your
         stamps at the counter.
       </p>
       {dev && (
         <form
           action={customerDevLogin}
-          className="space-y-3 rounded-xl border border-dashed border-red-300 bg-red-50 p-3"
+          className="space-y-3 rounded-2xl border border-dashed border-danger/40 bg-danger-tint p-4"
         >
           <input type="hidden" name="return_to" value={returnTo} />
-          <p className="text-xs font-bold text-red-800">
+          <p className="text-xs font-bold text-danger">
             DEV LOGIN (GQR_DEV_CUSTOMER_LOGIN=1) — no OTP. Never in production.
           </p>
           <input
@@ -183,7 +189,7 @@ export async function CustomerLoginForm({ returnTo }: { returnTo: string }) {
             aria-label="Your name"
           />
           <input
-            className={inputCls}
+            className={`${inputCls} rounded-2xl py-3.5 text-base`}
             name="phone"
             inputMode="tel"
             required
@@ -208,7 +214,7 @@ function statusLine(status: string | null, kind: string) {
     cancelled: `Last ${kind} request was cancelled.`,
   };
   return copy[status] ? (
-    <p className="text-sm text-neutral-600">{copy[status]}</p>
+    <p className="inline-flex rounded-full bg-cream px-3 py-1.5 text-[13px] font-medium text-ink-soft">{copy[status]}</p>
   ) : null;
 }
 
@@ -226,25 +232,28 @@ export function CustomerLoyaltySection({
   rewardsPreview?: LoyaltyReward[]; // shown to signed-out visitors
 }) {
   return (
-    <section className="mt-6 rounded-2xl border border-amber-200 bg-amber-50/60 p-5">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-xl font-bold">Loyalty stamps</h2>
-        <Link href="/my-cards" className="text-sm font-medium text-amber-800 underline">
+    <section className={`${cardCls} mt-6 border-stamp/25 p-5 sm:p-6`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="text-[11px] font-bold tracking-[0.14em] text-stamp uppercase">Loyalty</p>
+          <h2 className="mt-0.5 text-[22px] font-extrabold tracking-tight text-ink">Loyalty stamps</h2>
+        </div>
+        <Link href="/my-cards" className="rounded-full border border-line bg-card px-3.5 py-1.5 text-sm font-semibold text-brand transition hover:border-brand/40">
           My cards
         </Link>
       </div>
-      <div className="mt-3">
+      <div className="mt-4">
         {!data ? (
           <div className="space-y-5">
             <CustomerLoginForm returnTo={returnTo} />
             {rewardsPreview.length > 0 && (
               <div>
-                <h3 className="mb-2 font-bold">Rewards you can earn</h3>
-                <ul className="space-y-2">
+                <h3 className="mb-3 text-base font-extrabold tracking-tight text-ink">Rewards you can earn</h3>
+                <ul className="space-y-2.5">
                   {rewardsPreview.map((reward) => (
                     <li
                       key={reward.id}
-                      className="flex items-center gap-3 rounded-xl border border-neutral-200 bg-white p-3"
+                      className="flex items-center gap-3.5 rounded-2xl border border-line-soft bg-paper/70 p-3.5"
                     >
                       {reward.image_url && (
                         // eslint-disable-next-line @next/next/no-img-element
@@ -252,22 +261,22 @@ export function CustomerLoyaltySection({
                           src={reward.image_url}
                           alt=""
                           loading="lazy"
-                          className="h-12 w-12 rounded-lg object-cover"
+                          className="size-14 shrink-0 rounded-xl object-cover"
                         />
                       )}
                       <div className="min-w-0 flex-1">
-                        <p className="font-medium">{reward.name}</p>
+                        <p className="font-bold text-ink">{reward.name}</p>
                         {reward.description && (
-                          <p className="text-sm text-neutral-500">{reward.description}</p>
+                          <p className="mt-0.5 text-sm leading-relaxed text-muted">{reward.description}</p>
                         )}
-                        <p className="text-sm text-amber-800">
+                        <p className="mt-1.5 inline-flex rounded-full bg-stamp-tint px-2.5 py-0.5 text-xs font-bold text-stamp">
                           {reward.stamps_cost} stamps
                         </p>
                       </div>
                     </li>
                   ))}
                 </ul>
-                <p className="mt-2 text-xs text-neutral-500">
+                <p className="mt-2.5 text-xs text-muted">
                   Sign in above to start collecting stamps towards these.
                 </p>
               </div>
@@ -276,18 +285,24 @@ export function CustomerLoyaltySection({
         ) : (
           <div className="space-y-5">
             {(data.pendingStamp || data.pendingRedemption) && <RefreshPoller />}
-            <div>
-              <p className="text-sm text-neutral-600">
+            <div className="rounded-2xl bg-cream/60 p-4 sm:p-5">
+              <p className="text-sm text-ink-soft">
                 {data.customerName ? `${data.customerName} · ` : ""}
-                <strong className="text-neutral-900">{data.balance} stamps</strong>{" "}
+                <strong className="text-lg font-extrabold text-ink">{data.balance} stamps</strong>{" "}
                 at {businessName}
                 {data.totalEarned > data.balance &&
                   ` · ${data.totalEarned} earned all-time`}
               </p>
-              <div className="mt-3">
+              <div className="mt-3.5">
                 <StampDots balance={data.balance} required={data.stampsRequired} />
               </div>
-              <p className="mt-2 text-xs text-neutral-500">
+              <div aria-hidden className="mt-4 h-2 overflow-hidden rounded-full bg-line-soft">
+                <div
+                  className="h-full rounded-full bg-stamp transition-[width] duration-500"
+                  style={{ width: `${Math.min(100, data.stampsRequired > 0 ? (data.balance / data.stampsRequired) * 100 : 0)}%` }}
+                />
+              </div>
+              <p className="mt-2.5 text-[13px] font-medium text-ink-soft">
                 {data.balance >= data.stampsRequired
                   ? data.rewards.some((r) => data.balance >= r.stamps_cost)
                     ? `Full card of ${data.stampsRequired} — you have enough stamps for at least one reward below.`
@@ -305,7 +320,7 @@ export function CustomerLoyaltySection({
               <form action={customerRequestStamp}>
                 <input type="hidden" name="return_to" value={returnTo} />
                 <input type="hidden" name="business_id" value={businessId} />
-                <button className={`${btnCls} w-full py-3 text-base`} type="submit">
+                <button className={`${btnCls} w-full rounded-2xl py-4 text-lg`} type="submit">
                   Get stamp
                 </button>
               </form>
@@ -313,9 +328,9 @@ export function CustomerLoyaltySection({
             {statusLine(data.lastStampStatus, "stamp")}
 
             <div>
-              <h3 className="mb-2 font-bold">Rewards</h3>
+              <h3 className="mb-3 text-base font-extrabold tracking-tight text-ink">Rewards</h3>
                 {data.rewards.length === 0 && (
-                  <p className="text-sm text-neutral-600">
+                  <p className="text-sm leading-relaxed text-ink-soft">
                     No rewards are available yet — your stamps still collect
                     and will count when the shop adds one.
                   </p>
@@ -328,13 +343,13 @@ export function CustomerLoyaltySection({
                     </Notice>
                   </div>
                 )}
-                <ul className="space-y-2">
+                <ul className="space-y-2.5">
                   {data.rewards.map((reward) => {
                     const affordable = data.balance >= reward.stamps_cost;
                     return (
                       <li
                         key={reward.id}
-                        className="flex items-center gap-3 rounded-xl border border-neutral-200 bg-white p-3"
+                        className="flex items-center gap-3.5 rounded-2xl border border-line-soft bg-paper/70 p-3.5"
                       >
                         {reward.image_url && (
                           // eslint-disable-next-line @next/next/no-img-element
@@ -342,15 +357,15 @@ export function CustomerLoyaltySection({
                             src={reward.image_url}
                             alt=""
                             loading="lazy"
-                            className="h-12 w-12 rounded-lg object-cover"
+                            className="size-14 shrink-0 rounded-xl object-cover"
                           />
                         )}
                         <div className="min-w-0 flex-1">
-                          <p className="font-medium">{reward.name}</p>
+                          <p className="font-bold text-ink">{reward.name}</p>
                           {reward.description && (
-                            <p className="text-sm text-neutral-500">{reward.description}</p>
+                            <p className="mt-0.5 text-sm leading-relaxed text-muted">{reward.description}</p>
                           )}
-                          <p className="text-sm text-amber-800">
+                          <p className={`mt-1.5 inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold ${affordable ? "bg-brand-tint text-brand-deep" : "bg-stamp-tint text-stamp"}`}>
                             {reward.stamps_cost} stamps
                             {!affordable &&
                               ` · ${reward.stamps_cost - data.balance} to go`}
@@ -361,7 +376,7 @@ export function CustomerLoyaltySection({
                           <input type="hidden" name="business_id" value={businessId} />
                           <input type="hidden" name="reward_id" value={reward.id} />
                           <button
-                            className={btnCls}
+                            className={`${btnCls} shrink-0 rounded-full px-5 py-2.5`}
                             type="submit"
                             disabled={!affordable || Boolean(data.pendingRedemption)}
                           >
@@ -377,7 +392,7 @@ export function CustomerLoyaltySection({
 
             <form
               action={customerSetConsent}
-              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-white p-3"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line-soft bg-paper/70 p-4"
             >
               <input type="hidden" name="return_to" value={returnTo} />
               <input type="hidden" name="business_id" value={businessId} />
@@ -386,7 +401,7 @@ export function CustomerLoyaltySection({
                 name="opt_in"
                 value={data.consentOptIn ? "false" : "true"}
               />
-              <p className="max-w-xs text-sm text-neutral-600">
+              <p className="max-w-xs text-sm leading-relaxed text-ink-soft">
                 {data.consentOptIn
                   ? `${businessName} may WhatsApp you offers.`
                   : `Get offers from ${businessName} on WhatsApp? Optional — stamps work either way.`}
@@ -397,23 +412,23 @@ export function CustomerLoyaltySection({
             </form>
 
             <div>
-              <h3 className="mb-2 font-bold">History</h3>
+              <h3 className="mb-2 text-base font-extrabold tracking-tight text-ink">History</h3>
                 {data.history.length === 0 && (
-                  <p className="text-sm text-neutral-600">
+                  <p className="text-sm text-ink-soft">
                     No stamp history yet — your first approved stamp will
                     show up here.
                   </p>
                 )}
-                <ul className="divide-y divide-neutral-200/70 text-sm">
+                <ul className="divide-y divide-line-soft text-sm">
                   {data.history.map((item) => (
-                    <li key={item.id} className="flex justify-between gap-3 py-2">
+                    <li key={item.id} className="flex justify-between gap-3 py-2.5 text-ink-soft">
                       <span>
                         {item.label}
                         {item.detail && (
-                          <span className="text-neutral-500"> · {item.detail}</span>
+                          <span className="text-muted"> · {item.detail}</span>
                         )}
                       </span>
-                      <span className="shrink-0 text-neutral-500">
+                      <span className="shrink-0 font-medium text-muted">
                         {new Date(item.at).toLocaleDateString("en-IN", {
                           day: "numeric",
                           month: "short",
@@ -424,7 +439,7 @@ export function CustomerLoyaltySection({
               </ul>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 border-t border-amber-200/70 pt-4">
+            <div className="flex flex-wrap items-center gap-3 border-t border-line-soft pt-5">
               <form action={customerUpdateName} className="flex flex-1 gap-2">
                 <input type="hidden" name="return_to" value={returnTo} />
                 <input
@@ -441,7 +456,7 @@ export function CustomerLoyaltySection({
               </form>
               <form action={customerLogout}>
                 <input type="hidden" name="return_to" value={returnTo} />
-                <button className="text-sm font-medium text-neutral-600 underline" type="submit">
+                <button className="px-1 py-2 text-sm font-semibold text-muted underline-offset-4 hover:text-danger hover:underline" type="submit">
                   Sign out
                 </button>
               </form>
