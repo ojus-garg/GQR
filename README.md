@@ -1,1 +1,87 @@
 # GQR
+
+Multi-tenant digital menu + visit-based loyalty stamps for local food
+businesses and salons. Customers scan a shop QR, browse the menu/services,
+collect stamps and redeem rewards — no app, no POS, no ordering/payments.
+
+Full requirements: [`docs/PRD-SUMMARY.md`](docs/PRD-SUMMARY.md).
+Current state: **Stage 1 foundation** — app scaffold, Supabase helpers,
+database schema + RLS migration, honest route shells. No business logic yet.
+
+## Stack
+
+Next.js (App Router, `src/`) · TypeScript · Tailwind CSS · Supabase
+(Postgres, Auth, RLS, Realtime, Storage) · Zod · Vercel hosting ·
+MSG91 WhatsApp (Stage 7).
+
+## Architecture
+
+Four interfaces, one codebase, separated by route and by authorization:
+
+| Route | Who | Stage |
+|---|---|---|
+| `/` | Public landing | 1 (shell) |
+| `/admin` | Platform admin | 2 |
+| `/owner` | Business owner/manager | 2–3 |
+| `/counter` | Counter PIN device | 5 |
+| `/shop/[slug]` | Customers (public page + loyalty) | 6 |
+
+Security model, in one paragraph: every tenant-owned table carries
+`business_id`, RLS is enabled on every table and deny-by-default, and the
+browser only ever holds the anon key — so tenant isolation is enforced by
+Postgres, not by hiding UI. Owner/admin/public-read policies exist in
+`supabase/migrations/0001_foundation.sql`. Counter (PIN) and customer
+(WhatsApp OTP) users are not Supabase Auth users, so their access design is
+deliberately pending: those tables have **no** permissive client policies
+until the scoped-session design lands (see TODOs at the top of the
+migration). Loyalty balances are derived from an immutable ledger and are
+never client-writable; stamp approval/redemption will be transactional
+server functions with idempotency keys (Stage 4).
+
+Key files:
+
+- `src/lib/supabase/client.ts` / `server.ts` — browser/server clients (RLS applies)
+- `src/lib/env.ts` — Zod env validation, lazy so builds work pre-credentials
+- `supabase/migrations/0001_foundation.sql` — schema, indexes, constraints, RLS
+
+## Setup
+
+```bash
+npm install
+cp .env.example .env.local   # fill Supabase URL + anon key
+npm run dev
+```
+
+The app builds and the landing page runs without credentials; Supabase
+helpers throw a clear error only when actually called.
+
+## Manual external setup (only the owner can do these)
+
+1. **Supabase project** — create one (Mumbai region `ap-south-1` if
+   available), then apply `supabase/migrations/0001_foundation.sql` via the
+   SQL editor or Supabase CLI. Copy URL + anon key into `.env.local`;
+   keep the service-role key server-only, never in the repo.
+2. **First platform admin** — after signing up once via Supabase Auth,
+   insert your user id into `public.user_roles` with role `platform_admin`
+   (SQL editor). There is intentionally no UI for this.
+3. **GitHub repo** — private repo; push only reviewed, working modules.
+4. **Vercel project** — connect the repo, set the same env vars (Stage 8).
+5. **MSG91 + Meta WhatsApp** — business verification, central WhatsApp
+   number, template approvals for OTP/utility/marketing (Stage 7; start
+   early, approval can take days). Messages cost money per message.
+
+## Stages
+
+1. Foundation (this) → 2. Onboarding/admin → 3. Menu/services + storage →
+4. Loyalty engine → 5. Counter realtime → 6. Customer pages/QR →
+7. WhatsApp → 8. Hardening (RLS isolation tests Shop A vs Shop B, load,
+backups, deploy).
+
+## Rules that don't bend
+
+- Never expose the service-role key to the browser; never bypass RLS for
+  convenience.
+- No incentives in exchange for Google reviews.
+- No marketing WhatsApp without per-shop customer consent.
+- A feature is done only when implemented and tested — no fake data or
+  hardcoded "success" integrations.
