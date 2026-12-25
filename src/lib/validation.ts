@@ -126,6 +126,17 @@ export const offerSchema = z
     { message: "End date must be after start date", path: ["ends_at"] },
   );
 
+/** Counter PIN: 4-8 digits (enforced again in the set_counter_pin RPC). */
+export const counterPinSchema = z
+  .object({
+    pin: z.string().regex(/^\d{4,8}$/, "PIN must be 4 to 8 digits"),
+    confirm_pin: z.string(),
+  })
+  .refine((d) => d.pin === d.confirm_pin, {
+    message: "PINs do not match",
+    path: ["confirm_pin"],
+  });
+
 export const loyaltySettingsSchema = z.object({
   stamps_required: z.coerce.number().int().min(1).max(100),
   program_active: z.coerce.boolean().optional().default(false),

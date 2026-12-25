@@ -118,8 +118,8 @@ export default async function OwnerCustomersPage({
           <section className="rounded-2xl border border-amber-300 bg-amber-50 p-5">
             <h2 className="mb-1 font-bold">Waiting for approval</h2>
             <p className="mb-4 text-sm text-neutral-600">
-              Requests expire after 5 minutes. This queue moves to the counter
-              screen in Stage 5; approving here works the same way.
+              Requests expire after 5 minutes. Staff can approve from the
+              counter screen (/counter); approving here works the same way.
             </p>
             <div className="space-y-3">
               {pendingStamps.map((r) => (

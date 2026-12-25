@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { createBusiness, updateBusinessProfile } from "@/app/actions/owner";
+import { setCounterPin, setCounterPinActive } from "@/app/actions/counter";
 import { updateBusinessImages } from "@/app/actions/menu";
 import { ImageUpload } from "@/components/image-upload";
 import {
@@ -13,7 +14,7 @@ import { createClient } from "@/lib/supabase/server";
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const STATUS_COPY: Record<string, string> = {
   pending: "Your business is awaiting approval. You can complete your profile meanwhile; the public page and QR activate once approved.",
-  active: "Your business is live. Build your menu, offers and loyalty rewards; counter and QR tools arrive in the next stages.",
+  active: "Your business is live. Build your menu, offers and loyalty rewards; set a counter PIN below for staff approvals; QR tools arrive in the next stage.",
   suspended: "Your business is suspended and hidden from customers. Contact support to reactivate.",
   rejected: "Your application was not approved. Contact support if you think this is a mistake.",
   expired: "Your subscription has expired and the public page is hidden. Renew to go live again.",
@@ -102,6 +103,15 @@ export default async function OwnerPage({
         .limit(1)
         .maybeSingle()
     : { data: null };
+  // Counter PIN status (never the PIN/hash — RPC returns flags only).
+  // Tolerates migration 0005 not being applied yet.
+  const { data: pinRows } = selected
+    ? await supabase.rpc("counter_pin_status", { p_business_id: selected.id })
+    : { data: null };
+  const pinStatus = (Array.isArray(pinRows) ? pinRows[0] : pinRows) as
+    | { is_set: boolean; is_active: boolean; locked_until: string | null }
+    | null
+    | undefined;
 
   return (
     <Shell title="Business owner" email={user.email}>
@@ -109,6 +119,9 @@ export default async function OwnerPage({
         {params.error && <Notice tone="error">{params.error === "not-admin" ? "That area is for platform admins." : params.error}</Notice>}
         {params.notice === "created" && <Notice tone="success">Business registered — it is now pending approval.</Notice>}
         {params.notice === "saved" && <Notice tone="success">Profile saved.</Notice>}
+        {params.notice && params.notice !== "created" && params.notice !== "saved" && (
+          <Notice tone="success">{params.notice}</Notice>
+        )}
 
         {list.length > 1 && (
           <div className="flex flex-wrap gap-2">
@@ -169,6 +182,51 @@ export default async function OwnerPage({
                   <button className={btnCls} type="submit">Save photos</button>
                 </div>
               </form>
+            </section>
+
+            <section className="rounded-2xl border border-neutral-200 bg-white p-5">
+              <h2 className="mb-1 font-bold">Counter PIN</h2>
+              <p className="mb-4 text-sm text-neutral-500">
+                Staff open{" "}
+                <Link className="text-amber-700 underline" href={`/counter?shop=${selected.slug}`}>
+                  /counter?shop={selected.slug}
+                </Link>{" "}
+                on the counter phone and log in with this PIN to approve stamps
+                and rewards. They cannot see your dashboard, menu or customer
+                list.{" "}
+                {pinStatus?.is_set
+                  ? pinStatus.is_active
+                    ? "Counter login is enabled."
+                    : "Counter login is currently disabled."
+                  : "No PIN set yet."}
+                {pinStatus?.locked_until &&
+                  ` Locked after wrong PINs until ${new Date(pinStatus.locked_until).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}.`}
+              </p>
+              <form action={setCounterPin} className="grid gap-4 sm:grid-cols-3">
+                <input type="hidden" name="business_id" value={selected.id} />
+                <Field label={pinStatus?.is_set ? "New PIN (4–8 digits)" : "PIN (4–8 digits)"}>
+                  <input className={inputCls} name="pin" type="password" inputMode="numeric" pattern="[0-9]{4,8}" maxLength={8} required autoComplete="off" />
+                </Field>
+                <Field label="Confirm PIN">
+                  <input className={inputCls} name="confirm_pin" type="password" inputMode="numeric" pattern="[0-9]{4,8}" maxLength={8} required autoComplete="off" />
+                </Field>
+                <div className="flex items-end">
+                  <button className={btnCls} type="submit">
+                    {pinStatus?.is_set ? "Change PIN" : "Set PIN"}
+                  </button>
+                </div>
+              </form>
+              {pinStatus?.is_set && (
+                <form action={setCounterPinActive} className="mt-3">
+                  <input type="hidden" name="business_id" value={selected.id} />
+                  <input type="hidden" name="active" value={pinStatus.is_active ? "false" : "true"} />
+                  <button className="text-sm font-medium text-red-700 underline" type="submit">
+                    {pinStatus.is_active
+                      ? "Disable counter login (cuts off logged-in devices)"
+                      : "Enable counter login"}
+                  </button>
+                </form>
+              )}
             </section>
 
             <section className="rounded-2xl border border-neutral-200 bg-white p-5">
