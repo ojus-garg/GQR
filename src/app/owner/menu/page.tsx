@@ -1,0 +1,338 @@
+import Link from "next/link";
+import {
+  createCategory, createItem, createOffer, deleteCategory, deleteItem,
+  deleteOffer, moveCategory, moveItem, setFeatured, toggleOffer,
+  toggleSoldOut, updateCategory, updateItem, updateOffer,
+} from "@/app/actions/menu";
+import { ImageUpload } from "@/components/image-upload";
+import {
+  Field, Notice, SetupNotice, Shell, btnCls, btnGhostCls, formatDate, inputCls,
+} from "@/components/ui";
+import { requireUser } from "@/lib/auth";
+import { isSupabaseConfigured } from "@/lib/env";
+import { formatPrice, getMyBusinesses } from "@/lib/owner";
+import { createClient } from "@/lib/supabase/server";
+
+type Category = { id: string; name: string; sort_order: number };
+type Item = {
+  id: string; category_id: string | null; name: string;
+  description: string | null; price_paise: number; image_url: string | null;
+  is_veg: boolean | null; is_bestseller: boolean; is_sold_out: boolean;
+  sort_order: number;
+};
+type Offer = {
+  id: string; title: string; description: string | null;
+  image_url: string | null; starts_at: string; ends_at: string | null;
+  is_active: boolean;
+};
+
+const dateInput = (iso: string | null) => (iso ? iso.slice(0, 10) : "");
+
+export default async function OwnerMenuPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ b?: string; error?: string; notice?: string }>;
+}) {
+  const params = await searchParams;
+  if (!isSupabaseConfigured())
+    return <Shell title="Menu"><SetupNotice /></Shell>;
+  const user = await requireUser("/owner/menu");
+  const businesses = await getMyBusinesses();
+  const business = businesses.find((b) => b.id === params.b) ?? businesses[0];
+  if (!business)
+    return (
+      <Shell title="Menu" email={user.email}>
+        <Notice>Register your business first, then build your menu here.</Notice>
+        <p className="mt-4"><Link className={btnCls} href="/owner">Go to business setup</Link></p>
+      </Shell>
+    );
+
+  const food = business.category === "food_drink";
+  const noun = food ? "menu" : "services";
+  const itemNoun = food ? "item" : "service";
+  const supabase = await createClient();
+  const [{ data: catData }, { data: itemData }, { data: offerData }, { data: featured }] =
+    await Promise.all([
+      supabase.from("menu_categories").select("id, name, sort_order")
+        .eq("business_id", business.id).is("deleted_at", null)
+        .order("sort_order").order("created_at"),
+      supabase.from("menu_items")
+        .select("id, category_id, name, description, price_paise, image_url, is_veg, is_bestseller, is_sold_out, sort_order")
+        .eq("business_id", business.id).is("deleted_at", null)
+        .order("sort_order").order("created_at"),
+      supabase.from("business_offers")
+        .select("id, title, description, image_url, starts_at, ends_at, is_active")
+        .eq("business_id", business.id).order("created_at", { ascending: false }),
+      supabase.from("featured_items").select("menu_item_id")
+        .eq("business_id", business.id).is("ends_at", null).maybeSingle(),
+    ]);
+  const categories = (catData ?? []) as Category[];
+  const items = (itemData ?? []) as Item[];
+  const offers = (offerData ?? []) as Offer[];
+  const now = Date.now();
+  const offerLive = (o: Offer) =>
+    o.is_active && Date.parse(o.starts_at) <= now &&
+    (!o.ends_at || Date.parse(o.ends_at) > now);
+
+  const itemForm = (item?: Item) => (
+    <form action={item ? updateItem : createItem} className="grid gap-3 sm:grid-cols-2">
+      <input type="hidden" name="business_id" value={business.id} />
+      {item && <input type="hidden" name="id" value={item.id} />}
+      <Field label={`${food ? "Item" : "Service"} name *`}>
+        <input className={inputCls} name="name" required defaultValue={item?.name ?? ""} />
+      </Field>
+      <Field label="Price (₹) *">
+        <input className={inputCls} name="price" required inputMode="decimal"
+          placeholder="149" defaultValue={item ? String(item.price_paise / 100) : ""} />
+      </Field>
+      <Field label="Category">
+        <select className={inputCls} name="category_id" defaultValue={item?.category_id ?? ""}>
+          <option value="">Uncategorised</option>
+          {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+      </Field>
+      {food && (
+        <Field label="Veg / non-veg">
+          <select className={inputCls} name="is_veg"
+            defaultValue={item?.is_veg === null || !item ? "" : item.is_veg ? "veg" : "non_veg"}>
+            <option value="">Not marked</option>
+            <option value="veg">Veg</option>
+            <option value="non_veg">Non-veg</option>
+          </select>
+        </Field>
+      )}
+      <div className="sm:col-span-2">
+        <Field label="Description">
+          <textarea className={inputCls} name="description" rows={2} defaultValue={item?.description ?? ""} />
+        </Field>
+      </div>
+      <ImageUpload businessId={business.id} kind="menu" initial={item?.image_url ?? ""} />
+      <div className="flex flex-wrap items-end gap-4 pb-1">
+        <label className="flex items-center gap-1.5 text-sm">
+          <input type="checkbox" name="is_bestseller" defaultChecked={item?.is_bestseller ?? false} />
+          Bestseller
+        </label>
+        <label className="flex items-center gap-1.5 text-sm">
+          <input type="checkbox" name="is_sold_out" defaultChecked={item?.is_sold_out ?? false} />
+          {food ? "Sold out" : "Unavailable"}
+        </label>
+      </div>
+      <div className="sm:col-span-2">
+        <button className={btnCls} type="submit">{item ? "Save" : `Add ${itemNoun}`}</button>
+      </div>
+    </form>
+  );
+
+  const offerForm = (offer?: Offer) => (
+    <form action={offer ? updateOffer : createOffer} className="grid gap-3 sm:grid-cols-2">
+      <input type="hidden" name="business_id" value={business.id} />
+      {offer && <input type="hidden" name="id" value={offer.id} />}
+      <Field label="Offer title *">
+        <input className={inputCls} name="title" required defaultValue={offer?.title ?? ""} />
+      </Field>
+      <div className="flex items-end pb-1">
+        <label className="flex items-center gap-1.5 text-sm">
+          <input type="checkbox" name="is_active" defaultChecked={offer?.is_active ?? true} />
+          Active
+        </label>
+      </div>
+      <div className="sm:col-span-2">
+        <Field label="Description">
+          <textarea className={inputCls} name="description" rows={2} defaultValue={offer?.description ?? ""} />
+        </Field>
+      </div>
+      <Field label="Starts">
+        <input className={inputCls} name="starts_at" type="date" defaultValue={dateInput(offer?.starts_at ?? null)} />
+      </Field>
+      <Field label="Ends" hint="Expired offers hide themselves automatically.">
+        <input className={inputCls} name="ends_at" type="date" defaultValue={dateInput(offer?.ends_at ?? null)} />
+      </Field>
+      <ImageUpload businessId={business.id} kind="offer" initial={offer?.image_url ?? ""} />
+      <div className="flex items-end">
+        <button className={btnCls} type="submit">{offer ? "Save offer" : "Add offer"}</button>
+      </div>
+    </form>
+  );
+
+  const moveButtons = (
+    action: typeof moveItem, id: string,
+  ) => (
+    <span className="flex gap-1">
+      {(["up", "down"] as const).map((dir) => (
+        <form key={dir} action={action}>
+          <input type="hidden" name="business_id" value={business.id} />
+          <input type="hidden" name="id" value={id} />
+          <input type="hidden" name="direction" value={dir} />
+          <button className={btnGhostCls} type="submit" aria-label={`Move ${dir}`}>
+            {dir === "up" ? "↑" : "↓"}
+          </button>
+        </form>
+      ))}
+    </span>
+  );
+
+  return (
+    <Shell title={`${food ? "Menu" : "Services"} — ${business.name}`} email={user.email}>
+      <div className="space-y-6">
+        {params.error && <Notice tone="error">{params.error}</Notice>}
+        {params.notice && <Notice tone="success">{params.notice}</Notice>}
+        <div className="flex flex-wrap gap-2">
+          <Link className={btnGhostCls} href={`/owner?b=${business.id}`}>← Business profile</Link>
+          {business.status === "active" && (
+            <Link className={btnGhostCls} href={`/shop/${business.slug}`}>View public page</Link>
+          )}
+          {businesses.length > 1 && businesses.filter((b) => b.id !== business.id).map((b) => (
+            <Link key={b.id} className={btnGhostCls} href={`/owner/menu?b=${b.id}`}>{b.name}</Link>
+          ))}
+        </div>
+
+        <section className="rounded-2xl border border-neutral-200 bg-white p-5">
+          <h2 className="mb-3 font-bold">{food ? "Today's special" : "Featured service"}</h2>
+          <form action={setFeatured} className="flex flex-wrap items-end gap-3">
+            <input type="hidden" name="business_id" value={business.id} />
+            <div className="min-w-56 flex-1">
+              <Field label={`Pick a ${itemNoun} to highlight`}>
+                <select className={inputCls} name="menu_item_id"
+                  defaultValue={featured?.menu_item_id ?? ""}>
+                  <option value="">None</option>
+                  {items.map((i) => (
+                    <option key={i.id} value={i.id}>{i.name} · {formatPrice(i.price_paise)}</option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+            <button className={btnCls} type="submit">Save</button>
+          </form>
+        </section>
+
+        <section className="rounded-2xl border border-neutral-200 bg-white p-5">
+          <h2 className="mb-3 font-bold">Categories</h2>
+          <ul className="mb-4 space-y-2">
+            {categories.map((c) => (
+              <li key={c.id} className="flex flex-wrap items-center gap-2">
+                <form action={updateCategory} className="flex flex-1 gap-2">
+                  <input type="hidden" name="business_id" value={business.id} />
+                  <input type="hidden" name="id" value={c.id} />
+                  <input className={inputCls} name="name" defaultValue={c.name} required />
+                  <button className={btnGhostCls} type="submit">Save</button>
+                </form>
+                {moveButtons(moveCategory, c.id)}
+                <form action={deleteCategory}>
+                  <input type="hidden" name="business_id" value={business.id} />
+                  <input type="hidden" name="id" value={c.id} />
+                  <button className={btnGhostCls} type="submit">Delete</button>
+                </form>
+              </li>
+            ))}
+            {!categories.length && <li className="text-sm text-neutral-500">No categories yet.</li>}
+          </ul>
+          <form action={createCategory} className="flex gap-2">
+            <input type="hidden" name="business_id" value={business.id} />
+            <input className={inputCls} name="name" required
+              placeholder={food ? "e.g. Coffees" : "e.g. Hair"} />
+            <button className={btnCls} type="submit">Add category</button>
+          </form>
+        </section>
+
+        <section className="rounded-2xl border border-neutral-200 bg-white p-5">
+          <h2 className="mb-3 font-bold">{food ? "Items" : "Services"} ({items.length})</h2>
+          <ul className="mb-5 space-y-3">
+            {items.map((item) => (
+              <li key={item.id} className="rounded-xl border border-neutral-100 p-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  {item.image_url && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={item.image_url} alt="" loading="lazy"
+                      className="h-12 w-12 rounded-lg object-cover" />
+                  )}
+                  <div className="min-w-40 flex-1">
+                    <p className="font-medium">
+                      {item.name}{" "}
+                      <span className="text-neutral-500">{formatPrice(item.price_paise)}</span>
+                    </p>
+                    <p className="text-xs text-neutral-500">
+                      {categories.find((c) => c.id === item.category_id)?.name ?? "Uncategorised"}
+                      {food && item.is_veg !== null && ` · ${item.is_veg ? "Veg" : "Non-veg"}`}
+                      {item.is_bestseller && " · Bestseller"}
+                      {item.is_sold_out && ` · ${food ? "Sold out" : "Unavailable"}`}
+                    </p>
+                  </div>
+                  <form action={toggleSoldOut}>
+                    <input type="hidden" name="business_id" value={business.id} />
+                    <input type="hidden" name="id" value={item.id} />
+                    <input type="hidden" name="is_sold_out" value={String(!item.is_sold_out)} />
+                    <button className={btnGhostCls} type="submit">
+                      {item.is_sold_out ? "Mark available" : food ? "Mark sold out" : "Mark unavailable"}
+                    </button>
+                  </form>
+                  {moveButtons(moveItem, item.id)}
+                  <form action={deleteItem}>
+                    <input type="hidden" name="business_id" value={business.id} />
+                    <input type="hidden" name="id" value={item.id} />
+                    <button className={btnGhostCls} type="submit">Delete</button>
+                  </form>
+                </div>
+                <details className="mt-2">
+                  <summary className="cursor-pointer text-sm text-amber-700">Edit</summary>
+                  <div className="mt-3">{itemForm(item)}</div>
+                </details>
+              </li>
+            ))}
+            {!items.length && (
+              <li className="text-sm text-neutral-500">
+                No {noun} yet — add your first {itemNoun} below.
+              </li>
+            )}
+          </ul>
+          <h3 className="mb-3 font-semibold">Add {itemNoun}</h3>
+          {itemForm()}
+        </section>
+
+        <section className="rounded-2xl border border-neutral-200 bg-white p-5">
+          <h2 className="mb-3 font-bold">Offers</h2>
+          <ul className="mb-5 space-y-3">
+            {offers.map((offer) => (
+              <li key={offer.id} className="rounded-xl border border-neutral-100 p-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  {offer.image_url && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={offer.image_url} alt="" loading="lazy"
+                      className="h-12 w-12 rounded-lg object-cover" />
+                  )}
+                  <div className="min-w-40 flex-1">
+                    <p className="font-medium">{offer.title}</p>
+                    <p className="text-xs text-neutral-500">
+                      {formatDate(offer.starts_at)}
+                      {offer.ends_at ? ` – ${formatDate(offer.ends_at)}` : " onwards"} ·{" "}
+                      {offerLive(offer) ? "Live on public page" : "Not showing (inactive or outside dates)"}
+                    </p>
+                  </div>
+                  <form action={toggleOffer}>
+                    <input type="hidden" name="business_id" value={business.id} />
+                    <input type="hidden" name="id" value={offer.id} />
+                    <input type="hidden" name="is_active" value={String(!offer.is_active)} />
+                    <button className={btnGhostCls} type="submit">
+                      {offer.is_active ? "Deactivate" : "Activate"}
+                    </button>
+                  </form>
+                  <form action={deleteOffer}>
+                    <input type="hidden" name="business_id" value={business.id} />
+                    <input type="hidden" name="id" value={offer.id} />
+                    <button className={btnGhostCls} type="submit">Delete</button>
+                  </form>
+                </div>
+                <details className="mt-2">
+                  <summary className="cursor-pointer text-sm text-amber-700">Edit</summary>
+                  <div className="mt-3">{offerForm(offer)}</div>
+                </details>
+              </li>
+            ))}
+            {!offers.length && <li className="text-sm text-neutral-500">No offers yet.</li>}
+          </ul>
+          <h3 className="mb-3 font-semibold">Add offer</h3>
+          {offerForm()}
+        </section>
+      </div>
+    </Shell>
+  );
+}

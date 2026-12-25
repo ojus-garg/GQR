@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { createBusiness, updateBusinessProfile } from "@/app/actions/owner";
+import { updateBusinessImages } from "@/app/actions/menu";
+import { ImageUpload } from "@/components/image-upload";
 import {
   Field, Notice, SetupNotice, Shell, StatusBadge, btnCls,
   categoryLabel, formatDate, inputCls,
@@ -11,7 +13,7 @@ import { createClient } from "@/lib/supabase/server";
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const STATUS_COPY: Record<string, string> = {
   pending: "Your business is awaiting approval. You can complete your profile meanwhile; the public page and QR activate once approved.",
-  active: "Your business is live. Menu, loyalty and QR tools arrive in the next stages.",
+  active: "Your business is live. Build your menu and offers; loyalty and QR tools arrive in the next stages.",
   suspended: "Your business is suspended and hidden from customers. Contact support to reactivate.",
   rejected: "Your application was not approved. Contact support if you think this is a mistake.",
   expired: "Your subscription has expired and the public page is hidden. Renew to go live again.",
@@ -19,7 +21,8 @@ const STATUS_COPY: Record<string, string> = {
 
 type Business = {
   id: string; slug: string; name: string; category: string; status: string;
-  description: string | null; address: string | null; city: string | null;
+  description: string | null; logo_url: string | null; cover_url: string | null;
+  address: string | null; city: string | null;
   state: string | null; phone_e164: string | null;
   google_maps_url: string | null; google_review_url: string | null;
   social_links: Record<string, string> | null; created_at: string;
@@ -141,8 +144,27 @@ export default async function OwnerPage({
             </section>
 
             <section className="rounded-2xl border border-neutral-200 bg-white p-5">
-              <h2 className="mb-1 font-bold">Business profile</h2>
-              <p className="mb-4 text-sm text-neutral-500">Logo and cover upload arrives with storage in Stage 3.</p>
+              <h2 className="mb-1 font-bold">{selected.category === "food_drink" ? "Menu, offers & today's special" : "Services, offers & featured service"}</h2>
+              <p className="mb-4 text-sm text-neutral-500">Categories, prices, photos, offers — this is what customers see on your public page.</p>
+              <Link className={btnCls} href={`/owner/menu?b=${selected.id}`}>
+                Manage {selected.category === "food_drink" ? "menu" : "services"}
+              </Link>
+            </section>
+
+            <section className="rounded-2xl border border-neutral-200 bg-white p-5">
+              <h2 className="mb-4 font-bold">Logo &amp; cover photo</h2>
+              <form action={updateBusinessImages} className="grid gap-4 sm:grid-cols-2">
+                <input type="hidden" name="business_id" value={selected.id} />
+                <ImageUpload businessId={selected.id} kind="logo" name="logo_url" label="Logo" initial={selected.logo_url ?? ""} />
+                <ImageUpload businessId={selected.id} kind="cover" name="cover_url" label="Cover photo" initial={selected.cover_url ?? ""} />
+                <div className="sm:col-span-2">
+                  <button className={btnCls} type="submit">Save photos</button>
+                </div>
+              </form>
+            </section>
+
+            <section className="rounded-2xl border border-neutral-200 bg-white p-5">
+              <h2 className="mb-4 font-bold">Business profile</h2>
               <form action={updateBusinessProfile} className="space-y-4">
                 <input type="hidden" name="business_id" value={selected.id} />
                 <ProfileFields b={selected} />
@@ -154,7 +176,7 @@ export default async function OwnerPage({
           <section className="rounded-2xl border border-neutral-200 bg-white p-5">
             <h2 className="mb-1 font-bold">Register your business</h2>
             <p className="mb-4 text-sm text-neutral-500">
-              Your shop stays pending until approved. Logo/cover upload comes in Stage 3.
+              Your shop stays pending until approved. You can add logo, menu and offers right after registering.
             </p>
             <form action={createBusiness} className="space-y-4">
               <Field label="Category *">

@@ -82,3 +82,46 @@ export const credentialsSchema = z.object({
   email: z.string().trim().email("Enter a valid email"),
   password: z.string().min(8, "Password must be at least 8 characters"),
 });
+
+/** Rupees typed by owner -> paise stored. Accepts "149", "149.50". */
+export const priceToPaise = z
+  .string()
+  .trim()
+  .regex(/^\d{1,7}(\.\d{1,2})?$/, "Enter a price like 149 or 149.50")
+  .transform((v) => Math.round(parseFloat(v) * 100));
+
+export const menuCategorySchema = z.object({
+  name: z.string().trim().min(1, "Category name is required").max(80),
+});
+
+export const menuItemSchema = z.object({
+  name: z.string().trim().min(1, "Item name is required").max(120),
+  description: optionalText(500),
+  price: priceToPaise,
+  category_id: z.string().uuid().optional().or(z.literal("")),
+  image_url: optionalUrl,
+  is_veg: z.enum(["veg", "non_veg", ""]).optional().default(""),
+  is_bestseller: z.coerce.boolean().optional().default(false),
+  is_sold_out: z.coerce.boolean().optional().default(false),
+});
+
+const optionalDate = z
+  .string()
+  .trim()
+  .optional()
+  .transform((v) => (v ? v : undefined))
+  .refine((v) => !v || !Number.isNaN(Date.parse(v)), "Enter a valid date");
+
+export const offerSchema = z
+  .object({
+    title: z.string().trim().min(1, "Offer title is required").max(120),
+    description: optionalText(500),
+    image_url: optionalUrl,
+    starts_at: optionalDate,
+    ends_at: optionalDate,
+    is_active: z.coerce.boolean().optional().default(false),
+  })
+  .refine(
+    (d) => !d.starts_at || !d.ends_at || Date.parse(d.ends_at) > Date.parse(d.starts_at),
+    { message: "End date must be after start date", path: ["ends_at"] },
+  );
