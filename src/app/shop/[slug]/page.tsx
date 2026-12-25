@@ -358,6 +358,14 @@ export default async function ShopPage({
           <span>Powered by</span>
           <Logo />
         </div>
+        <nav
+          aria-label="Legal"
+          className="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs font-semibold text-muted"
+        >
+          <a href="/privacy" className="transition hover:text-brand">Privacy</a>
+          <a href="/terms" className="transition hover:text-brand">Terms</a>
+          <a href="/refund" className="transition hover:text-brand">Refunds</a>
+        </nav>
       </div>
 
       {(loyalty.loyaltyEnabled || menuVisible || b.phone_e164) && (

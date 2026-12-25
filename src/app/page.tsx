@@ -473,6 +473,9 @@ export default function Home() {
             ))}
             <Link href="/login" className="transition hover:text-brand">Log in</Link>
             <Link href="/signup" className="transition hover:text-brand">Register</Link>
+            <Link href="/privacy" className="transition hover:text-brand">Privacy</Link>
+            <Link href="/terms" className="transition hover:text-brand">Terms</Link>
+            <Link href="/refund" className="transition hover:text-brand">Refunds</Link>
           </nav>
         </div>
         <div className="border-t border-line-soft">
