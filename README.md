@@ -5,7 +5,7 @@ businesses and salons. Customers scan a shop QR, browse the menu/services,
 collect stamps and redeem rewards — no app, no POS, no ordering/payments.
 
 Full requirements: [`docs/PRD-SUMMARY.md`](docs/PRD-SUMMARY.md).
-Current state: **Stage 6 customer experience** — owner auth + onboarding,
+Current state: **Stage 7 WhatsApp** — owner auth + onboarding,
 admin approval/subscriptions, menu/service catalogue, offers, featured
 item, logo/cover upload, public shop page at `/shop/[slug]`, loyalty
 engine (transactional stamp + redemption RPCs, eligibility, 5-minute
@@ -14,10 +14,13 @@ expiry, idempotency, immutable ledger), the counter device screen
 from a live realtime queue), shop QR tools (preview, PNG/SVG download,
 printable standee at `/owner/qr`), and the customer side: stamp card,
 Get Stamp, rewards, history, per-shop WhatsApp consent and `/my-cards`
-with a separate balance per shop. Customer sign-in is WhatsApp OTP —
-the session layer is built (90-day scoped JWT, revocable) but OTP
-verification itself is Stage 7 (MSG91); until then the login UI says so
-honestly and customers can still be added by phone manually. A dev-only
+with a separate balance per shop. Customer sign-in is WhatsApp OTP
+(hashed challenges, rate limits, 90-day scoped JWT session) via a
+provider-abstracted WhatsApp layer (MSG91 first): utility notifications
+enqueued from the loyalty ledger, consent-gated marketing/win-back,
+queue with retry + delivery webhook, admin usage at `/admin/messages`.
+Until MSG91 credentials/templates exist, sends fail honestly and queued
+messages are held — see `docs/WHATSAPP.md`. A dev-only
 login bypass exists for local testing (`GQR_DEV_CUSTOMER_LOGIN=1`,
 refuses in production).
 Reward `validity_days` is stored/displayed but not yet enforced — its
@@ -27,7 +30,7 @@ meaning needs a product decision (see migration 0004).
 
 Next.js (App Router, `src/`) · TypeScript · Tailwind CSS · Supabase
 (Postgres, Auth, RLS, Realtime, Storage) · Zod · Vercel hosting ·
-MSG91 WhatsApp (Stage 7).
+MSG91 WhatsApp (provider-abstracted, `src/lib/whatsapp/`).
 
 ## Architecture
 
@@ -94,6 +97,11 @@ Key files:
   counter-scoped pending-queue read policies, realtime publication +
   replica identity for `stamp_requests`/`reward_redemptions`. Counter
   sessions can decide but cannot create requests or read balances.
+- `supabase/migrations/0007_stage7_whatsapp.sql` — OTP challenges
+  (service-role only), queue dedupe/claim RPC, ledger-trigger utility
+  notifications, webhook store, messaging usage view
+- `src/lib/whatsapp/` — provider abstraction + MSG91 sender, OTP,
+  queue processor (priority, consent re-check, retry/backoff)
 - `src/proxy.ts` — session refresh + login redirect for `/owner`, `/admin`
   (UX only; authorization is server checks + RLS + RPC validation)
 
@@ -113,7 +121,8 @@ helpers throw a clear error only when actually called.
 1. **Supabase project** — create one (Mumbai region `ap-south-1` if
    available), then apply `supabase/migrations/0001_foundation.sql`,
    `0002_stage2.sql`, `0003_stage3.sql`, `0004_stage4_loyalty.sql`,
-   `0005_stage5_counter.sql` and `0006_stage6_customer.sql` (in order)
+   `0005_stage5_counter.sql`, `0006_stage6_customer.sql` and
+   `0007_stage7_whatsapp.sql` (in order)
    via the SQL editor or Supabase CLI.
    Copy URL + anon key into `.env.local`; also set
    `SUPABASE_SERVICE_ROLE_KEY` and `SUPABASE_JWT_SECRET` (Settings → API →
@@ -127,15 +136,15 @@ helpers throw a clear error only when actually called.
    (SQL editor). There is intentionally no UI for this.
 3. **GitHub repo** — private repo; push only reviewed, working modules.
 4. **Vercel project** — connect the repo, set the same env vars (Stage 8).
-5. **MSG91 + Meta WhatsApp** — business verification, central WhatsApp
-   number, template approvals for OTP/utility/marketing (Stage 7; start
-   early, approval can take days). Messages cost money per message.
+5. **MSG91 + Meta WhatsApp** — follow `docs/WHATSAPP.md`: business
+   verification, central number, six template approvals, webhook +
+   queue-cron secrets. Messages cost money per message.
 
 ## Stages
 
 1. Foundation → 2. Onboarding/admin → 3. Menu/services + storage →
-4. Loyalty engine → 5. Counter realtime → 6. Customer pages/QR (this) →
-7. WhatsApp OTP + messaging → 8. Hardening (RLS isolation tests Shop A vs Shop B, load,
+4. Loyalty engine → 5. Counter realtime → 6. Customer pages/QR →
+7. WhatsApp OTP + messaging (this) → 8. Hardening (RLS isolation tests Shop A vs Shop B, load,
 backups, deploy).
 
 ## Rules that don't bend

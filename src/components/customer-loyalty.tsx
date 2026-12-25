@@ -1,8 +1,10 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
 import {
   customerDevLogin,
   customerLogout,
   customerOtpLogin,
+  customerRequestOtp,
   customerRequestRedemption,
   customerRequestStamp,
   customerSetConsent,
@@ -72,31 +74,61 @@ export function StampDots({
   );
 }
 
-export function CustomerLoginForm({ returnTo }: { returnTo: string }) {
+export async function CustomerLoginForm({ returnTo }: { returnTo: string }) {
   const dev = isDevCustomerLoginEnabled();
+  const otpPhone = (await cookies()).get("gqr_otp_phone")?.value;
   return (
     <div className="space-y-4">
       <p className="text-sm text-neutral-600">
         Sign in with your mobile number to collect stamps and redeem rewards.
         We verify by WhatsApp OTP — no password, no app.
       </p>
-      <form action={customerOtpLogin} className="space-y-3">
-        <input type="hidden" name="return_to" value={returnTo} />
-        <input
-          className={inputCls}
-          name="phone"
-          inputMode="tel"
-          autoComplete="tel"
-          placeholder="Mobile number"
-          aria-label="Mobile number"
-        />
-        <button className={`${btnCls} w-full py-3`} type="submit">
-          Send WhatsApp OTP
-        </button>
-      </form>
+      {otpPhone ? (
+        <form action={customerOtpLogin} className="space-y-3">
+          <input type="hidden" name="return_to" value={returnTo} />
+          <p className="text-sm text-neutral-600">
+            Code sent to …{otpPhone.slice(-4)} on WhatsApp.
+          </p>
+          <input
+            className={inputCls}
+            name="otp"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+            required
+            placeholder="6-digit code"
+            aria-label="WhatsApp OTP code"
+          />
+          <input
+            className={inputCls}
+            name="name"
+            placeholder="Your name (optional)"
+            aria-label="Your name"
+          />
+          <button className={`${btnCls} w-full py-3`} type="submit">
+            Verify and sign in
+          </button>
+        </form>
+      ) : (
+        <form action={customerRequestOtp} className="space-y-3">
+          <input type="hidden" name="return_to" value={returnTo} />
+          <input
+            className={inputCls}
+            name="phone"
+            inputMode="tel"
+            autoComplete="tel"
+            required
+            placeholder="Mobile number"
+            aria-label="Mobile number"
+          />
+          <button className={`${btnCls} w-full py-3`} type="submit">
+            Send WhatsApp OTP
+          </button>
+        </form>
+      )}
       <p className="text-xs text-neutral-500">
-        WhatsApp sign-in is being switched on — if it is not live yet, the
-        shop can still add your stamps at the counter.
+        If WhatsApp sign-in is not live yet, the shop can still add your
+        stamps at the counter.
       </p>
       {dev && (
         <form

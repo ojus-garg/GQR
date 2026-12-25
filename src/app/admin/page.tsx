@@ -54,6 +54,11 @@ export default async function AdminPage({
   return (
     <Shell title="Platform admin" email={user.email}>
       <div className="space-y-6">
+        <p className="text-sm">
+          <Link className="underline" href="/admin/messages">
+            Messaging usage →
+          </Link>
+        </p>
         <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
           {(
             [

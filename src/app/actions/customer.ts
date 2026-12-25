@@ -43,15 +43,38 @@ async function setSessionCookie(token: string) {
   });
 }
 
-/** WhatsApp OTP login. Until Stage 7 wires MSG91 this refuses honestly. */
+const OTP_PHONE_COOKIE = "gqr_otp_phone";
+
+/** Step 1: send the WhatsApp OTP. Phone is kept in a short-lived
+ *  httpOnly cookie so step 2 never trusts a form-supplied number. */
+export async function customerRequestOtp(formData: FormData) {
+  const returnTo = safeReturnTo(formData.get("return_to"));
+  const { requestOtp } = await import("@/lib/whatsapp/otp");
+  const result = await requestOtp(String(formData.get("phone") ?? ""));
+  if (!result.ok) back(returnTo, { error: result.error });
+  (await cookies()).set(OTP_PHONE_COOKIE, result.phoneE164, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    maxAge: 5 * 60,
+  });
+  back(returnTo, { notice: "Code sent on WhatsApp. Enter it below — it expires in 5 minutes." });
+}
+
+/** Step 2: verify the OTP and mint the customer session. */
 export async function customerOtpLogin(formData: FormData) {
   const returnTo = safeReturnTo(formData.get("return_to"));
+  const phone = (await cookies()).get(OTP_PHONE_COOKIE)?.value ?? "";
+  if (!phone)
+    back(returnTo, { error: "Request a code first, then enter it here." });
   const result = await verifyOtpAndCreateSession({
-    phone: String(formData.get("phone") ?? ""),
+    phone,
     otp: String(formData.get("otp") ?? ""),
     name: String(formData.get("name") ?? "").trim() || undefined,
   });
   if (!result.ok) back(returnTo, { error: result.error });
+  (await cookies()).set(OTP_PHONE_COOKIE, "", { path: "/", maxAge: 0 });
   await setSessionCookie(result.token);
   back(returnTo, { notice: "Signed in. Your stamp card is below." });
 }

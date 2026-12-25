@@ -4,6 +4,8 @@ import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { isSupabaseConfigured, publicEnv } from "@/lib/env";
 import { createServiceClient } from "@/lib/supabase/service";
 import { toE164India } from "@/lib/validation";
+import { isWhatsAppConfigured } from "@/lib/whatsapp";
+import { verifyOtp } from "@/lib/whatsapp/otp";
 
 /**
  * Customer session JWTs. SERVER ONLY — never import from a client component.
@@ -17,8 +19,8 @@ import { toE164India } from "@/lib/validation";
  * live sessions. Cookie is httpOnly; the token never reaches browser JS
  * (customer UI polls via router.refresh, no realtime token needed).
  *
- * Until MSG91 is wired, NO session is minted from the login UI — it shows
- * an honest "coming soon" state. The only exception is the dev bypass
+ * When the WhatsApp provider is unconfigured the login UI refuses
+ * honestly and no session is minted. The only exception is the dev bypass
  * below, which is env-gated and refuses to run in production.
  */
 
@@ -37,7 +39,7 @@ export function isCustomerAuthConfigured() {
 
 /** True once Stage 7 has provider credentials to verify OTPs with. */
 export function isOtpProviderConfigured() {
-  return Boolean(process.env.MSG91_AUTH_KEY && process.env.MSG91_WHATSAPP_NUMBER);
+  return isWhatsAppConfigured();
 }
 
 /**
@@ -147,29 +149,27 @@ export type OtpSessionResult =
   | { ok: false; error: string };
 
 /**
- * THE Stage-7 boundary. Stage 7 will: send OTP (MSG91 template), verify
- * the code server-side with rate limits, then call the session-minting
- * half below. Until then this refuses honestly — it never mints a session
- * from an unverified phone number.
+ * THE Stage-7 boundary: verify the WhatsApp OTP server-side (hashed
+ * challenge, attempt/rate limits in lib/whatsapp/otp.ts), then mint the
+ * Stage-6 session. Never mints from an unverified phone number.
  */
 export async function verifyOtpAndCreateSession(input: {
   phone: string;
   otp: string;
   name?: string;
 }): Promise<OtpSessionResult> {
-  void input;
   if (!isOtpProviderConfigured())
     return {
       ok: false,
       error:
-        "WhatsApp login is not switched on yet. Loyalty sign-in opens once the shop's WhatsApp verification is live.",
+        "WhatsApp login is not switched on yet. Loyalty sign-in opens once WhatsApp verification is live.",
     };
-  // Stage 7 wires MSG91 verification here. Credentials alone do not verify
-  // anything, so until that code lands this still refuses.
-  return {
-    ok: false,
-    error: "WhatsApp login is not switched on yet.",
-  };
+  const verified = await verifyOtp(input.phone, input.otp);
+  if (!verified.ok) return { ok: false, error: verified.error };
+  return createSessionForVerifiedPhone({
+    phoneE164: verified.phoneE164,
+    name: input.name,
+  });
 }
 
 /**

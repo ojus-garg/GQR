@@ -3,6 +3,7 @@ import {
   addCustomer, approveRedemption, approveStamp, rejectRedemption,
   rejectStamp, requestStampForCustomer,
 } from "@/app/actions/loyalty";
+import { sendWinBackCampaign } from "@/app/actions/whatsapp";
 import {
   Field, Notice, SetupNotice, Shell, btnCls, btnGhostCls, formatDate, inputCls,
 } from "@/components/ui";
@@ -151,8 +152,8 @@ export default async function OwnerCustomersPage({
         <section className="rounded-2xl border border-neutral-200 bg-white p-5">
           <h2 className="mb-1 font-bold">Add a customer</h2>
           <p className="mb-4 text-sm text-neutral-500">
-            By mobile number. Customer self-serve arrives with WhatsApp OTP;
-            until then you can add customers and request stamps for them here.
+            By mobile number. Customers can also sign in themselves with
+            WhatsApp OTP from your shop page.
           </p>
           <form action={addCustomer} className="grid gap-3 sm:grid-cols-3">
             <input type="hidden" name="business_id" value={business.id} />
@@ -188,6 +189,16 @@ export default async function OwnerCustomersPage({
               <button className={btnCls} type="submit">Filter</button>
             </form>
           </div>
+          <form action={sendWinBackCampaign} className="mb-4 flex flex-wrap items-center gap-3">
+            <input type="hidden" name="business_id" value={business.id} />
+            <button className={btnGhostCls} type="submit">
+              WhatsApp win-back to inactive customers
+            </button>
+            <span className="text-xs text-neutral-500">
+              Only customers who opted in to offers from your shop. Max once
+              per customer per week.
+            </span>
+          </form>
           {members.length === 0 ? (
             <p className="text-sm text-neutral-500">
               No customers yet. Add one above — stamps and rewards will show here.

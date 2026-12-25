@@ -12,7 +12,7 @@ import { createClient } from "@/lib/supabase/server";
  * slugs) all land on the same honest unavailable page — nothing leaks
  * about which case it is. View-only: no ordering, cart or payments.
  * Loyalty section (Stage 6): stamp card + rewards for signed-in
- * customers; WhatsApp OTP sign-in itself lands in Stage 7.
+ * customers; WhatsApp OTP sign-in is Stage 7.
  */
 
 type Item = {
