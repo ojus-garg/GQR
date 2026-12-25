@@ -5,11 +5,16 @@ businesses and salons. Customers scan a shop QR, browse the menu/services,
 collect stamps and redeem rewards — no app, no POS, no ordering/payments.
 
 Full requirements: [`docs/PRD-SUMMARY.md`](docs/PRD-SUMMARY.md).
-Current state: **Stage 3 menu/services** — owner auth + onboarding, admin
-approval/subscriptions, menu/service catalogue (categories, items, prices,
-photos, veg/bestseller/sold-out), offers, today's special/featured service,
-logo/cover upload, and the real public shop page at `/shop/[slug]`.
-Loyalty/counter/customer-OTP flows are later stages.
+Current state: **Stage 4 loyalty engine** — owner auth + onboarding, admin
+approval/subscriptions, menu/service catalogue, offers, featured item,
+logo/cover upload, public shop page at `/shop/[slug]`, plus loyalty:
+stamp/reward rules, rewards CRUD, transactional stamp + redemption RPCs
+(eligibility, 5-minute expiry, idempotency, immutable ledger), owner
+customers view with approval queue. Counter realtime (Stage 5) and
+customer WhatsApp-OTP (Stages 6–7) are later; until then the owner
+dashboard is the approval queue and customers are added by phone manually.
+Reward `validity_days` is stored/displayed but not yet enforced — its
+meaning needs a product decision (see migration 0004).
 
 ## Stack
 
@@ -26,7 +31,7 @@ Four interfaces, one codebase, separated by route and by authorization:
 | `/` | Public landing | 1 |
 | `/login`, `/signup` | Owner/admin auth | 2 |
 | `/admin`, `/admin/businesses/[id]` | Platform admin | 2 |
-| `/owner`, `/owner/menu` | Business owner/manager | 2–3 |
+| `/owner`, `/owner/menu`, `/owner/loyalty`, `/owner/customers` | Business owner/manager | 2–4 |
 | `/counter` | Counter PIN device | 5 |
 | `/shop/[slug]` | Customers (public page; loyalty Stage 6) | 3, 6 |
 
@@ -37,10 +42,10 @@ Postgres, not by hiding UI. Owner/admin/public-read policies exist in
 `supabase/migrations/0001_foundation.sql`. Counter (PIN) and customer
 (WhatsApp OTP) users are not Supabase Auth users, so their access design is
 deliberately pending: those tables have **no** permissive client policies
-until the scoped-session design lands (see TODOs at the top of the
-migration). Loyalty balances are derived from an immutable ledger and are
-never client-writable; stamp approval/redemption will be transactional
-server functions with idempotency keys (Stage 4).
+until the scoped-session design lands (claims design in migration 0004).
+Loyalty balances are derived from an immutable ledger and are never
+client-writable; stamp approval/redemption are transactional server
+functions with idempotency keys (Stage 4).
 
 Key files:
 
@@ -55,6 +60,14 @@ Key files:
   with path-scoped policies (`{business_id}/…` writes = members only),
   same-business integrity triggers (item↔category, featured↔item, veg tags
   nulled for salons), transactional featured-item RPCs
+- `supabase/migrations/0004_stage4_loyalty.sql` — loyalty RPCs
+  (`request_stamp`/`approve_stamp`/`reject_stamp`,
+  `request_redemption`/`approve_redemption`/`reject_redemption`,
+  `get_or_create_customer`, `adjust_stamps`, derived-balance view).
+  Authorization: admin/member decide today; Stage-5 counter and Stage-6
+  customer sessions plug in via JWT claims `gqr_counter_business_id` /
+  `gqr_customer_id` already honoured by the RPCs. Ledger is append-only
+  (trigger-enforced); balances are a transactional cache beside it.
 - `src/proxy.ts` — session refresh + login redirect for `/owner`, `/admin`
   (UX only; authorization is server checks + RLS + RPC validation)
 
@@ -73,7 +86,7 @@ helpers throw a clear error only when actually called.
 
 1. **Supabase project** — create one (Mumbai region `ap-south-1` if
    available), then apply `supabase/migrations/0001_foundation.sql`,
-   `0002_stage2.sql` and `0003_stage3.sql` (in order) via the SQL editor or Supabase CLI.
+   `0002_stage2.sql`, `0003_stage3.sql` and `0004_stage4_loyalty.sql` (in order) via the SQL editor or Supabase CLI.
    Copy URL + anon key into `.env.local`;
    keep the service-role key server-only, never in the repo.
 2. **First platform admin** — after signing up once via Supabase Auth,
@@ -87,8 +100,8 @@ helpers throw a clear error only when actually called.
 
 ## Stages
 
-1. Foundation (this) → 2. Onboarding/admin → 3. Menu/services + storage →
-4. Loyalty engine → 5. Counter realtime → 6. Customer pages/QR →
+1. Foundation → 2. Onboarding/admin → 3. Menu/services + storage →
+4. Loyalty engine (this) → 5. Counter realtime → 6. Customer pages/QR →
 7. WhatsApp → 8. Hardening (RLS isolation tests Shop A vs Shop B, load,
 backups, deploy).
 

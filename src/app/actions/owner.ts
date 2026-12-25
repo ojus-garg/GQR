@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
+import { requireMember } from "@/lib/owner";
 import { createClient } from "@/lib/supabase/server";
 import {
   buildHours,
@@ -48,15 +49,16 @@ export async function createBusiness(formData: FormData) {
 /** Owner edits allowed profile fields only; status/slug/category are
  *  blocked by the DB guard trigger even if a crafted request sends them. */
 export async function updateBusinessProfile(formData: FormData) {
-  await requireUser();
   const businessId = String(formData.get("business_id") ?? "");
+  // Membership gate: without it a crafted id updates 0 rows via RLS but
+  // still reports "saved". requireMember fails loudly instead.
+  const { supabase } = await requireMember(businessId);
   const parsed = businessProfileSchema.safeParse(formObject(formData));
   if (!businessId || !parsed.success)
     redirect(
       `/owner?b=${businessId}&error=${encodeURIComponent(parsed.success ? "Missing business" : parsed.error.issues[0].message)}`,
     );
   const d = parsed.data;
-  const supabase = await createClient();
   const { error } = await supabase
     .from("businesses")
     .update({

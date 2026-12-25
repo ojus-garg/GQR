@@ -72,7 +72,7 @@ export function SetupNotice() {
   return (
     <Notice>
       Supabase is not configured yet. Create the project, apply migrations
-      0001–0003, and fill <code>.env.local</code> (see README) — this page
+      0001–0004, and fill <code>.env.local</code> (see README) — this page
       will then work with real data. Nothing is faked in the meantime.
     </Notice>
   );

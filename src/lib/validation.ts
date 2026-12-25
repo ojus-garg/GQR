@@ -125,3 +125,27 @@ export const offerSchema = z
     (d) => !d.starts_at || !d.ends_at || Date.parse(d.ends_at) > Date.parse(d.starts_at),
     { message: "End date must be after start date", path: ["ends_at"] },
   );
+
+export const loyaltySettingsSchema = z.object({
+  stamps_required: z.coerce.number().int().min(1).max(100),
+  program_active: z.coerce.boolean().optional().default(false),
+  loyalty_enabled: z.coerce.boolean().optional().default(false),
+  max_stamps_per_day: z.coerce.number().int().min(1).max(10),
+  min_stamp_gap_minutes: z.coerce.number().int().min(0).max(1440),
+  inactivity_threshold_days: z.coerce.number().int().min(1).max(365),
+});
+
+export const rewardSchema = z.object({
+  name: z.string().trim().min(1, "Reward name is required").max(120),
+  description: optionalText(500),
+  image_url: optionalUrl,
+  stamps_cost: z.coerce.number().int().min(1).max(1000),
+  validity_days: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => (v ? Number(v) : undefined))
+    .refine((v) => v === undefined || (Number.isInteger(v) && v >= 1 && v <= 3650),
+      "Validity must be a whole number of days"),
+  is_active: z.coerce.boolean().optional().default(false),
+});

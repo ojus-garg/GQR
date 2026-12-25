@@ -13,7 +13,7 @@ import { createClient } from "@/lib/supabase/server";
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const STATUS_COPY: Record<string, string> = {
   pending: "Your business is awaiting approval. You can complete your profile meanwhile; the public page and QR activate once approved.",
-  active: "Your business is live. Build your menu and offers; loyalty and QR tools arrive in the next stages.",
+  active: "Your business is live. Build your menu, offers and loyalty rewards; counter and QR tools arrive in the next stages.",
   suspended: "Your business is suspended and hidden from customers. Contact support to reactivate.",
   rejected: "Your application was not approved. Contact support if you think this is a mistake.",
   expired: "Your subscription has expired and the public page is hidden. Renew to go live again.",
@@ -146,9 +146,17 @@ export default async function OwnerPage({
             <section className="rounded-2xl border border-neutral-200 bg-white p-5">
               <h2 className="mb-1 font-bold">{selected.category === "food_drink" ? "Menu, offers & today's special" : "Services, offers & featured service"}</h2>
               <p className="mb-4 text-sm text-neutral-500">Categories, prices, photos, offers — this is what customers see on your public page.</p>
-              <Link className={btnCls} href={`/owner/menu?b=${selected.id}`}>
-                Manage {selected.category === "food_drink" ? "menu" : "services"}
-              </Link>
+              <div className="flex flex-wrap gap-2">
+                <Link className={btnCls} href={`/owner/menu?b=${selected.id}`}>
+                  Manage {selected.category === "food_drink" ? "menu" : "services"}
+                </Link>
+                <Link className={btnCls} href={`/owner/loyalty?b=${selected.id}`}>
+                  Loyalty &amp; rewards
+                </Link>
+                <Link className={btnCls} href={`/owner/customers?b=${selected.id}`}>
+                  Customers
+                </Link>
+              </div>
             </section>
 
             <section className="rounded-2xl border border-neutral-200 bg-white p-5">

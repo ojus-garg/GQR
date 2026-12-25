@@ -37,7 +37,7 @@ export function ImageUpload({
   label = "Photo",
 }: {
   businessId: string;
-  kind: "logo" | "cover" | "menu" | "offer";
+  kind: "logo" | "cover" | "menu" | "offer" | "reward";
   name?: string;
   initial?: string;
   label?: string;

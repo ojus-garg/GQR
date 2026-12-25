@@ -17,6 +17,13 @@ function back(businessId: string, msg: { error?: string; notice?: string }): nev
   redirect(`/owner/menu?${q}`);
 }
 
+/** Uploaded photos must live in this business's own storage folder. */
+function ownImageUrl(businessId: string, url?: string) {
+  if (!url) return true;
+  const prefix = `${publicEnv().NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/business-assets/${businessId}/`;
+  return url.startsWith(prefix);
+}
+
 function obj(formData: FormData) {
   return Object.fromEntries(formData.entries());
 }
@@ -129,10 +136,12 @@ export async function moveCategory(formData: FormData) {
 }
 
 // ------------------------------------------------------------------ items
-function itemValues(formData: FormData, category: string) {
+function itemValues(formData: FormData, category: string, businessId: string) {
   const parsed = menuItemSchema.safeParse(obj(formData));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const d = parsed.data;
+  if (!ownImageUrl(businessId, d.image_url))
+    return { error: "Photo must be uploaded through GQR" };
   return {
     values: {
       name: d.name,
@@ -151,7 +160,7 @@ function itemValues(formData: FormData, category: string) {
 export async function createItem(formData: FormData) {
   const businessId = String(formData.get("business_id") ?? "");
   const { supabase, business } = await requireMember(businessId);
-  const { values, error: parseError } = itemValues(formData, business.category);
+  const { values, error: parseError } = itemValues(formData, business.category, businessId);
   if (!values) back(businessId, { error: parseError });
   const { error } = await supabase.from("menu_items").insert({
     ...values,
@@ -166,7 +175,7 @@ export async function createItem(formData: FormData) {
 export async function updateItem(formData: FormData) {
   const businessId = String(formData.get("business_id") ?? "");
   const { supabase, business } = await requireMember(businessId);
-  const { values, error: parseError } = itemValues(formData, business.category);
+  const { values, error: parseError } = itemValues(formData, business.category, businessId);
   if (!values) back(businessId, { error: parseError });
   const { error } = await supabase
     .from("menu_items")
@@ -225,10 +234,12 @@ export async function setFeatured(formData: FormData) {
 }
 
 // ----------------------------------------------------------------- offers
-function offerValues(formData: FormData) {
+function offerValues(formData: FormData, businessId: string) {
   const parsed = offerSchema.safeParse(obj(formData));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const d = parsed.data;
+  if (!ownImageUrl(businessId, d.image_url))
+    return { error: "Photo must be uploaded through GQR" };
   return {
     values: {
       title: d.title,
@@ -244,7 +255,7 @@ function offerValues(formData: FormData) {
 export async function createOffer(formData: FormData) {
   const businessId = String(formData.get("business_id") ?? "");
   const { supabase } = await requireMember(businessId);
-  const { values, error: parseError } = offerValues(formData);
+  const { values, error: parseError } = offerValues(formData, businessId);
   if (!values) back(businessId, { error: parseError });
   const { error } = await supabase
     .from("business_offers")
@@ -257,7 +268,7 @@ export async function createOffer(formData: FormData) {
 export async function updateOffer(formData: FormData) {
   const businessId = String(formData.get("business_id") ?? "");
   const { supabase } = await requireMember(businessId);
-  const { values, error: parseError } = offerValues(formData);
+  const { values, error: parseError } = offerValues(formData, businessId);
   if (!values) back(businessId, { error: parseError });
   const { error } = await supabase
     .from("business_offers")
