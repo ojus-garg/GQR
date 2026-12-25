@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 export default function Home() {
   return (
     <main className="mx-auto flex min-h-screen max-w-2xl flex-col justify-center px-6 py-16">
@@ -12,9 +14,23 @@ export default function Home() {
         bakeries and salons. Customers scan, browse, collect stamps and redeem
         rewards — no app, no POS, no billing dependency.
       </p>
-      <p className="mt-8 inline-block w-fit rounded-full border border-neutral-300 px-4 py-1.5 text-sm text-neutral-600">
-        In development — Stage 1 foundation
-      </p>
+      <div className="mt-8 flex flex-wrap items-center gap-3">
+        <Link
+          href="/signup"
+          className="rounded-lg bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-700"
+        >
+          Register your business
+        </Link>
+        <Link
+          href="/login"
+          className="rounded-lg border border-neutral-300 bg-white px-4 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-50"
+        >
+          Owner log in
+        </Link>
+        <span className="rounded-full border border-neutral-300 px-4 py-1.5 text-sm text-neutral-600">
+          In development — Stage 2 onboarding
+        </span>
+      </div>
     </main>
   );
 }

@@ -1,14 +1,188 @@
-// Shell only (Stage 2/3). Owner onboarding, menu/services, customers,
-// loyalty and offers land here, scoped to the owner's business by RLS.
-export default function OwnerPage() {
+import Link from "next/link";
+import { createBusiness, updateBusinessProfile } from "@/app/actions/owner";
+import {
+  Field, Notice, SetupNotice, Shell, StatusBadge, btnCls,
+  categoryLabel, formatDate, inputCls,
+} from "@/components/ui";
+import { requireUser } from "@/lib/auth";
+import { isSupabaseConfigured } from "@/lib/env";
+import { createClient } from "@/lib/supabase/server";
+
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const STATUS_COPY: Record<string, string> = {
+  pending: "Your business is awaiting approval. You can complete your profile meanwhile; the public page and QR activate once approved.",
+  active: "Your business is live. Menu, loyalty and QR tools arrive in the next stages.",
+  suspended: "Your business is suspended and hidden from customers. Contact support to reactivate.",
+  rejected: "Your application was not approved. Contact support if you think this is a mistake.",
+  expired: "Your subscription has expired and the public page is hidden. Renew to go live again.",
+};
+
+type Business = {
+  id: string; slug: string; name: string; category: string; status: string;
+  description: string | null; address: string | null; city: string | null;
+  state: string | null; phone_e164: string | null;
+  google_maps_url: string | null; google_review_url: string | null;
+  social_links: Record<string, string> | null; created_at: string;
+};
+
+function ProfileFields({ b }: { b?: Business }) {
+  const social = b?.social_links ?? {};
   return (
-    <main className="mx-auto max-w-2xl px-6 py-16">
-      <h1 className="text-2xl font-bold">Business owner</h1>
-      <p className="mt-2 text-neutral-600">
-        Coming in Stages 2–3: onboarding, menu or service catalogue, loyalty
-        rewards and offers. This page is an honest placeholder — nothing here
-        works yet.
-      </p>
-    </main>
+    <div className="grid gap-4 sm:grid-cols-2">
+      <Field label="Business name *">
+        <input className={inputCls} name="name" required defaultValue={b?.name ?? ""} />
+      </Field>
+      <Field label="Mobile number" hint="10-digit Indian number is fine.">
+        <input className={inputCls} name="phone" inputMode="tel" defaultValue={b?.phone_e164 ?? ""} />
+      </Field>
+      <div className="sm:col-span-2">
+        <Field label="Description">
+          <textarea className={inputCls} name="description" rows={3} defaultValue={b?.description ?? ""} />
+        </Field>
+      </div>
+      <div className="sm:col-span-2">
+        <Field label="Address">
+          <input className={inputCls} name="address" defaultValue={b?.address ?? ""} />
+        </Field>
+      </div>
+      <Field label="City"><input className={inputCls} name="city" defaultValue={b?.city ?? ""} /></Field>
+      <Field label="State"><input className={inputCls} name="state" defaultValue={b?.state ?? ""} /></Field>
+      <Field label="Google Maps link">
+        <input className={inputCls} name="google_maps_url" type="url" placeholder="https://…" defaultValue={b?.google_maps_url ?? ""} />
+      </Field>
+      <Field label="Google review link">
+        <input className={inputCls} name="google_review_url" type="url" placeholder="https://…" defaultValue={b?.google_review_url ?? ""} />
+      </Field>
+      <Field label="Instagram URL">
+        <input className={inputCls} name="instagram" type="url" placeholder="https://…" defaultValue={social.instagram ?? ""} />
+      </Field>
+      <Field label="Facebook URL">
+        <input className={inputCls} name="facebook" type="url" placeholder="https://…" defaultValue={social.facebook ?? ""} />
+      </Field>
+      <Field label="Website URL">
+        <input className={inputCls} name="website" type="url" placeholder="https://…" defaultValue={social.website ?? ""} />
+      </Field>
+    </div>
+  );
+}
+
+export default async function OwnerPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ b?: string; error?: string; notice?: string }>;
+}) {
+  const params = await searchParams;
+  if (!isSupabaseConfigured())
+    return (
+      <Shell title="Business owner">
+        <SetupNotice />
+      </Shell>
+    );
+  const user = await requireUser();
+  const supabase = await createClient();
+  const { data: memberships } = await supabase
+    .from("business_memberships")
+    .select("business_id, role")
+    .eq("user_id", user.id);
+  const ids = (memberships ?? []).map((m) => m.business_id);
+  const { data: businesses } = ids.length
+    ? await supabase.from("businesses").select("*").in("id", ids).is("deleted_at", null).order("created_at")
+    : { data: [] as Business[] };
+  const list = (businesses ?? []) as Business[];
+  const selected = list.find((b) => b.id === params.b) ?? list[0];
+  const { data: subscription } = selected
+    ? await supabase
+        .from("business_subscriptions")
+        .select("status, starts_at, ends_at, subscription_plans(name)")
+        .eq("business_id", selected.id)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle()
+    : { data: null };
+
+  return (
+    <Shell title="Business owner" email={user.email}>
+      <div className="space-y-6">
+        {params.error && <Notice tone="error">{params.error === "not-admin" ? "That area is for platform admins." : params.error}</Notice>}
+        {params.notice === "created" && <Notice tone="success">Business registered — it is now pending approval.</Notice>}
+        {params.notice === "saved" && <Notice tone="success">Profile saved.</Notice>}
+
+        {list.length > 1 && (
+          <div className="flex flex-wrap gap-2">
+            {list.map((b) => (
+              <Link key={b.id} href={`/owner?b=${b.id}`}
+                className={`rounded-full border px-3 py-1.5 text-sm ${b.id === selected?.id ? "border-neutral-900 bg-neutral-900 text-white" : "border-neutral-300 bg-white"}`}>
+                {b.name}
+              </Link>
+            ))}
+          </div>
+        )}
+
+        {selected ? (
+          <>
+            <section className="rounded-2xl border border-neutral-200 bg-white p-5">
+              <div className="flex flex-wrap items-center gap-3">
+                <h2 className="text-xl font-bold">{selected.name}</h2>
+                <StatusBadge status={selected.status} />
+                <span className="text-sm text-neutral-500">{categoryLabel(selected.category)}</span>
+              </div>
+              <p className="mt-2 text-sm text-neutral-600">{STATUS_COPY[selected.status]}</p>
+              <dl className="mt-4 grid gap-2 text-sm sm:grid-cols-3">
+                <div><dt className="text-neutral-500">Public URL</dt>
+                  <dd>{selected.status === "active"
+                    ? <Link className="text-amber-700 underline" href={`/shop/${selected.slug}`}>/shop/{selected.slug}</Link>
+                    : `/shop/${selected.slug} (after approval)`}</dd></div>
+                <div><dt className="text-neutral-500">Registered</dt><dd>{formatDate(selected.created_at)}</dd></div>
+                <div><dt className="text-neutral-500">Subscription</dt>
+                  <dd>{subscription
+                    ? `${(subscription.subscription_plans as unknown as { name: string } | null)?.name ?? "Plan"} · ${subscription.status} · till ${formatDate(subscription.ends_at)}`
+                    : "None assigned yet"}</dd></div>
+              </dl>
+            </section>
+
+            <section className="rounded-2xl border border-neutral-200 bg-white p-5">
+              <h2 className="mb-1 font-bold">Business profile</h2>
+              <p className="mb-4 text-sm text-neutral-500">Logo and cover upload arrives with storage in Stage 3.</p>
+              <form action={updateBusinessProfile} className="space-y-4">
+                <input type="hidden" name="business_id" value={selected.id} />
+                <ProfileFields b={selected} />
+                <button className={btnCls} type="submit">Save profile</button>
+              </form>
+            </section>
+          </>
+        ) : (
+          <section className="rounded-2xl border border-neutral-200 bg-white p-5">
+            <h2 className="mb-1 font-bold">Register your business</h2>
+            <p className="mb-4 text-sm text-neutral-500">
+              Your shop stays pending until approved. Logo/cover upload comes in Stage 3.
+            </p>
+            <form action={createBusiness} className="space-y-4">
+              <Field label="Category *">
+                <select className={inputCls} name="category" required defaultValue="food_drink">
+                  <option value="food_drink">Food &amp; drink</option>
+                  <option value="salon_beauty">Salon &amp; beauty</option>
+                </select>
+              </Field>
+              <ProfileFields />
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Opens at"><input className={inputCls} name="opens_at" type="time" /></Field>
+                <Field label="Closes at"><input className={inputCls} name="closes_at" type="time" /></Field>
+              </div>
+              <fieldset>
+                <legend className="text-sm font-medium text-neutral-700">Closed on</legend>
+                <div className="mt-2 flex flex-wrap gap-3">
+                  {DAYS.map((day, i) => (
+                    <label key={day} className="flex items-center gap-1.5 text-sm">
+                      <input type="checkbox" name="closed_days" value={i} /> {day}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <button className={btnCls} type="submit">Register business</button>
+            </form>
+          </section>
+        )}
+      </div>
+    </Shell>
   );
 }

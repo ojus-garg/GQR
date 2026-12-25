@@ -5,8 +5,11 @@ businesses and salons. Customers scan a shop QR, browse the menu/services,
 collect stamps and redeem rewards — no app, no POS, no ordering/payments.
 
 Full requirements: [`docs/PRD-SUMMARY.md`](docs/PRD-SUMMARY.md).
-Current state: **Stage 1 foundation** — app scaffold, Supabase helpers,
-database schema + RLS migration, honest route shells. No business logic yet.
+Current state: **Stage 2 onboarding/admin** — owner email/password auth,
+business registration (pending approval), owner profile editing, platform
+admin approval/suspend/reactivate and manual subscription management.
+Menu/loyalty/counter/customer flows are later stages; logo/cover upload
+arrives with storage in Stage 3.
 
 ## Stack
 
@@ -20,8 +23,9 @@ Four interfaces, one codebase, separated by route and by authorization:
 
 | Route | Who | Stage |
 |---|---|---|
-| `/` | Public landing | 1 (shell) |
-| `/admin` | Platform admin | 2 |
+| `/` | Public landing | 1 |
+| `/login`, `/signup` | Owner/admin auth | 2 |
+| `/admin`, `/admin/businesses/[id]` | Platform admin | 2 |
 | `/owner` | Business owner/manager | 2–3 |
 | `/counter` | Counter PIN device | 5 |
 | `/shop/[slug]` | Customers (public page + loyalty) | 6 |
@@ -43,6 +47,12 @@ Key files:
 - `src/lib/supabase/client.ts` / `server.ts` — browser/server clients (RLS applies)
 - `src/lib/env.ts` — Zod env validation, lazy so builds work pre-credentials
 - `supabase/migrations/0001_foundation.sql` — schema, indexes, constraints, RLS
+- `supabase/migrations/0002_stage2.sql` — guard trigger (members cannot
+  change status/slug/category), transactional `create_business_with_owner`
+  and admin status/subscription RPCs (all re-validate admin in DB),
+  seeded plans (trial/founding/standard, editable defaults)
+- `src/proxy.ts` — session refresh + login redirect for `/owner`, `/admin`
+  (UX only; authorization is server checks + RLS + RPC validation)
 
 ## Setup
 
@@ -58,8 +68,9 @@ helpers throw a clear error only when actually called.
 ## Manual external setup (only the owner can do these)
 
 1. **Supabase project** — create one (Mumbai region `ap-south-1` if
-   available), then apply `supabase/migrations/0001_foundation.sql` via the
-   SQL editor or Supabase CLI. Copy URL + anon key into `.env.local`;
+   available), then apply `supabase/migrations/0001_foundation.sql` and
+   `0002_stage2.sql` (in order) via the SQL editor or Supabase CLI.
+   Copy URL + anon key into `.env.local`;
    keep the service-role key server-only, never in the repo.
 2. **First platform admin** — after signing up once via Supabase Auth,
    insert your user id into `public.user_roles` with role `platform_admin`
