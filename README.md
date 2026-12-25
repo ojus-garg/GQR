@@ -5,7 +5,7 @@ businesses and salons. Customers scan a shop QR, browse the menu/services,
 collect stamps and redeem rewards — no app, no POS, no ordering/payments.
 
 Full requirements: [`docs/PRD-SUMMARY.md`](docs/PRD-SUMMARY.md).
-Current state: **Stage 7 WhatsApp** — owner auth + onboarding,
+Current state: **Stage 8 hardening** (audit, isolation tests, health endpoint, deployment runbook — see `docs/DEPLOYMENT.md`; **not production-ready until live Supabase + MSG91 + tests pass**). Built so far: — owner auth + onboarding,
 admin approval/subscriptions, menu/service catalogue, offers, featured
 item, logo/cover upload, public shop page at `/shop/[slug]`, loyalty
 engine (transactional stamp + redemption RPCs, eligibility, 5-minute
@@ -67,6 +67,20 @@ Loyalty balances are derived from an immutable ledger and are never
 client-writable; stamp approval/redemption are transactional server
 functions with idempotency keys (Stage 4).
 
+```
+Customer phone ──QR──> /shop/[slug] ──OTP──> scoped customer JWT ─┐
+Counter phone ──PIN──> /counter ──Realtime──> pending queue        │
+Owner browser ───────> /owner/*        Admin ──> /admin            │
+                              │                                    ▼
+                        Next.js server (actions/API, service role
+                        only where RLS cannot express the rule)
+                              │
+              Supabase Postgres (RLS deny-by-default, RPCs,
+              immutable loyalty ledger) · Storage · Realtime
+                              │
+              message_queue ──cron──> MSG91 WhatsApp (central number)
+```
+
 Key files:
 
 - `src/lib/supabase/client.ts` / `server.ts` — browser/server clients (RLS applies)
@@ -88,15 +102,15 @@ Key files:
   plug in via JWT claim `gqr_customer_id` already honoured by the RPCs.
   Ledger is append-only (trigger-enforced); balances are a transactional
   cache beside it.
-- `supabase/migrations/0006_stage6_customer.sql` — customer
-  `session_version` revocation, version-checked `current_customer_id()`,
-  self-read RLS (own memberships/requests/ledger/consents), consent +
-  name + revoke-sessions RPCs
 - `supabase/migrations/0005_stage5_counter.sql` — counter PIN set/verify
   RPCs (bcrypt, lockout, generic errors), `pin_version` session revocation,
   counter-scoped pending-queue read policies, realtime publication +
   replica identity for `stamp_requests`/`reward_redemptions`. Counter
   sessions can decide but cannot create requests or read balances.
+- `supabase/migrations/0006_stage6_customer.sql` — customer
+  `session_version` revocation, version-checked `current_customer_id()`,
+  self-read RLS (own memberships/requests/ledger/consents), consent +
+  name + revoke-sessions RPCs
 - `supabase/migrations/0007_stage7_whatsapp.sql` — OTP challenges
   (service-role only), queue dedupe/claim RPC, ledger-trigger utility
   notifications, webhook store, messaging usage view
@@ -110,7 +124,7 @@ Key files:
 ```bash
 npm install
 cp .env.example .env.local   # fill Supabase URL + anon key
-npm run dev
+npm run dev                  # http://localhost:3000, /api/health to probe
 ```
 
 The app builds and the landing page runs without credentials; Supabase
@@ -142,10 +156,19 @@ helpers throw a clear error only when actually called.
 
 ## Stages
 
-1. Foundation → 2. Onboarding/admin → 3. Menu/services + storage →
-4. Loyalty engine → 5. Counter realtime → 6. Customer pages/QR →
-7. WhatsApp OTP + messaging (this) → 8. Hardening (RLS isolation tests Shop A vs Shop B, load,
-backups, deploy).
+| # | Stage | Status |
+|---|---|---|
+| 1 | Foundation (schema, RLS) | Built, untested live |
+| 2 | Onboarding/admin/subscriptions | Built, untested live |
+| 3 | Menu/services + storage + public page | Built, untested live |
+| 4 | Loyalty engine (ledger, RPCs) | Built, untested live |
+| 5 | Counter PIN + realtime queue | Built, untested live |
+| 6 | Customer pages/QR/My Cards | Built, untested live |
+| 7 | WhatsApp OTP + messaging | Built, blocked on MSG91 |
+| 8 | Hardening (audit, tests, deploy docs) | This stage |
+
+"Built" = compiles + code-reviewed. Nothing is production-proven until
+migrations run on live Supabase and `docs/TESTING.md` passes.
 
 ## Rules that don't bend
 
