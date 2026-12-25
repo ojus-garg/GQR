@@ -29,7 +29,9 @@ $$;
 
 create or replace function public.is_customer_self(p_customer_id uuid)
 returns boolean language sql stable security definer set search_path = public as $$
-  select public.current_customer_id() = p_customer_id;
+  -- coalesce: current_customer_id() is null for non-customer JWTs, and
+  -- null = x is null, which `if not ...` callers would treat as pass.
+  select coalesce(public.current_customer_id() = p_customer_id, false);
 $$;
 
 -- Tighten Stage 4: bare claim -> version-checked identity, so a revoked
@@ -37,10 +39,10 @@ $$;
 create or replace function public.can_request_for_customer(
   p_business_id uuid, p_customer_id uuid
 ) returns boolean language sql stable security definer set search_path = public as $$
-  select public.is_service_role()
-      or public.is_platform_admin()
-      or public.is_business_member(p_business_id)
-      or public.is_customer_self(p_customer_id);
+  select coalesce(public.is_service_role(), false)
+      or coalesce(public.is_platform_admin(), false)
+      or coalesce(public.is_business_member(p_business_id), false)
+      or coalesce(public.is_customer_self(p_customer_id), false);
 $$;
 
 -- ------------------------------------------------------------ self reads
@@ -128,7 +130,16 @@ begin
   if v_customer_id is null then
     raise exception 'not signed in as a customer' using errcode = '42501';
   end if;
-  if p_opt_in and not public.is_active_business(p_business_id) then
+  if p_business_id is null then raise exception 'business id is required'; end if;
+  if p_opt_in is null then raise exception 'opt-in flag is required'; end if;
+  if char_length(trim(coalesce(p_source, ''))) > 80 then
+    raise exception 'source must be at most 80 characters';
+  end if;
+  if not exists (select 1 from public.businesses
+                 where id = p_business_id and deleted_at is null) then
+    raise exception 'business not found';
+  end if;
+  if p_opt_in and public.is_active_business(p_business_id) is not true then
     raise exception 'business is not active';
   end if;
   if p_opt_in then
@@ -176,6 +187,8 @@ grant execute on function public.revoke_my_customer_sessions() to authenticated;
 -- Helpers stay executable by authenticated: RLS expressions run with the
 -- querying user's privileges. They only answer about the caller's own JWT.
 revoke all on function public.current_customer_id() from public, anon;
-grant execute on function public.current_customer_id() to authenticated;
+grant execute on function public.current_customer_id()
+  to authenticated, service_role;
 revoke all on function public.is_customer_self(uuid) from public, anon;
-grant execute on function public.is_customer_self(uuid) to authenticated;
+grant execute on function public.is_customer_self(uuid)
+  to authenticated, service_role;

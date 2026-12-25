@@ -17,7 +17,11 @@ export default async function LoginPage({
   searchParams: Promise<{ next?: string; error?: string; notice?: string }>;
 }) {
   const params = await searchParams;
-  if (await getUser()) redirect("/owner");
+  const next =
+    params.next?.startsWith("/") && !params.next.startsWith("//")
+      ? params.next
+      : "/owner";
+  if (await getUser()) redirect(next);
   return (
     <main className="mx-auto max-w-sm px-4 py-16">
       <p className="text-sm font-semibold tracking-widest text-amber-700 uppercase">GQR</p>
@@ -27,9 +31,18 @@ export default async function LoginPage({
         {params.notice === "confirm-email" && (
           <Notice tone="success">Account created. Confirm your email, then log in.</Notice>
         )}
+        {params.notice === "reset-email-sent" && (
+          <Notice tone="success">
+            If an account exists for that email, a password-reset link is on
+            its way. Check your inbox (and spam).
+          </Notice>
+        )}
+        {params.notice === "password-updated" && (
+          <Notice tone="success">Password updated. Log in with the new password.</Notice>
+        )}
         {params.error && <Notice tone="error">{ERRORS[params.error] ?? params.error}</Notice>}
         <form action={login} className="space-y-4">
-          <input type="hidden" name="next" value={params.next ?? "/owner"} />
+          <input type="hidden" name="next" value={next} />
           <Field label="Email">
             <input className={inputCls} name="email" type="email" required autoComplete="email" />
           </Field>
@@ -38,6 +51,11 @@ export default async function LoginPage({
           </Field>
           <button className={`${btnCls} w-full`} type="submit">Log in</button>
         </form>
+        <p className="text-sm text-neutral-600">
+          <Link className="font-medium text-amber-700 underline" href="/forgot-password">
+            Forgot password?
+          </Link>
+        </p>
         <p className="text-sm text-neutral-600">
           New business? <Link className="font-medium text-amber-700 underline" href="/signup">Create an account</Link>
         </p>

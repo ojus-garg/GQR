@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
-import { CustomerLoyaltySection } from "@/components/customer-loyalty";
-import { Notice } from "@/components/ui";
+import {
+  CustomerLoyaltySection, type LoyaltyReward,
+} from "@/components/customer-loyalty";
+import { Notice, formatDate } from "@/components/ui";
 import { loadCustomerLoyalty } from "@/lib/customer-data";
 import { isSupabaseConfigured } from "@/lib/env";
 import { formatPrice, type Business } from "@/lib/owner";
@@ -11,8 +13,8 @@ import { createClient } from "@/lib/supabase/server";
  * catalogue to anon, so pending/suspended/rejected shops (and unknown
  * slugs) all land on the same honest unavailable page — nothing leaks
  * about which case it is. View-only: no ordering, cart or payments.
- * Loyalty section (Stage 6): stamp card + rewards for signed-in
- * customers; WhatsApp OTP sign-in is Stage 7.
+ * Loyalty section: stamp card + rewards for signed-in customers
+ * (WhatsApp OTP sign-in), rewards preview for signed-out visitors.
  */
 
 type Item = {
@@ -106,7 +108,7 @@ function ItemRow({ item, food }: { item: Item; food: boolean }) {
           {item.name}
           {item.is_bestseller && (
             <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
-              Bestseller
+              {food ? "Bestseller" : "Popular service"}
             </span>
           )}
           {item.is_sold_out && (
@@ -154,6 +156,19 @@ export default async function ShopPage({
     (i) => !i.category_id || !categories.some((c) => c.id === i.category_id),
   );
   const loyalty = await loadCustomerLoyalty(b.id);
+  // Signed-out visitors still see what stamps can earn (public read).
+  let preview: LoyaltyReward[] = [];
+  if (loyalty.loyaltyEnabled && !loyalty.data) {
+    const supabase = await createClient();
+    const { data } = await supabase
+      .from("loyalty_rewards")
+      .select("id, name, description, image_url, stamps_cost")
+      .eq("business_id", b.id)
+      .eq("is_active", true)
+      .is("deleted_at", null)
+      .order("stamps_cost");
+    preview = data ?? [];
+  }
   const today = new Date().getDay();
   const social = b.social_links ?? {};
   const addressLine = [b.address, b.city, b.state].filter(Boolean).join(", ");
@@ -218,6 +233,7 @@ export default async function ShopPage({
             businessName={b.name}
             returnTo={`/shop/${b.slug}`}
             data={loyalty.data}
+            rewardsPreview={preview}
           />
         )}
 
@@ -254,6 +270,11 @@ export default async function ShopPage({
                     <h3 className="font-bold text-amber-900">{offer.title}</h3>
                     {offer.description && (
                       <p className="mt-1 text-sm text-amber-800">{offer.description}</p>
+                    )}
+                    {offer.ends_at && (
+                      <p className="mt-1 text-xs font-medium text-amber-700">
+                        Ends {formatDate(offer.ends_at)}
+                      </p>
                     )}
                   </div>
                 </article>

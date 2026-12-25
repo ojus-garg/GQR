@@ -76,7 +76,7 @@ export default async function OwnerLoyaltyPage({
       <ImageUpload businessId={business.id} kind="reward" label="Reward photo"
         initial={reward?.image_url ?? ""} />
       <div className="grid gap-3">
-        <Field label="Validity (days, optional)" hint="Stored for now; enforcement rules land with customer rewards.">
+        <Field label="Validity (days, optional)" hint="Stored only — not enforced yet. What it should mean (e.g. days to redeem after unlocking) is still a pending product decision, so do not promise customers an expiry based on this.">
           <input className={inputCls} name="validity_days" type="number" min={1}
             defaultValue={reward?.validity_days ?? ""} />
         </Field>

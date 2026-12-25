@@ -37,16 +37,17 @@ success alone (PRD Part 12/14).
 ### Authentication
 - [ ] **[M][B]** Admin login; non-admin cannot open `/admin` (server check, not just redirect).
 - [ ] **[M][B]** Owner signup → email confirmation → login → logout; session survives refresh.
+- [ ] **[M][B]** Forgot password: `/forgot-password` emails a reset link (same reply whether or not the account exists), link opens `/reset-password`, new password logs in; expired/reused link fails honestly.
 - [ ] **[M][B]** Counter PIN login (slug + PIN), wrong PIN generic error, 5 failures → 15-min lockout, PIN change revokes live counter session.
 - [ ] **[M][B]** Customer WhatsApp OTP: correct code signs in, wrong/expired/reused code fails, resend cooldown + per-phone/IP limits hit, session persists, revoke-sessions kills it.
 
 ### Business operations
 - [ ] **[M][B]** Owner onboarding creates pending shop; public page hidden until admin approves; slug unique.
 - [ ] **[M][B]** Admin approve/reject/suspend/reactivate/expire; history + audit rows written; owner cannot change own status/slug.
-- [ ] **[M][B]** Subscription assign/extend/suspend; expired shop behaviour.
+- [ ] **[M][B]** Subscription assign/extend/suspend; when a subscription lapses the shop auto-expires (public page hidden, no manual admin step needed), and extending/reactivating brings it back.
 - [ ] **[M][B]** Menu CRUD + reorder + sold-out + veg/bestseller (food only); salon shows services, no veg anywhere (UI or DB).
 - [ ] **[M][B]** Photo upload from phone: compressed WebP, lands in own storage folder, other shop cannot overwrite.
-- [ ] **[M][B]** Offers date-window + featured item show/hide correctly on public page; expired offer disappears.
+- [ ] **[M][B]** Offers date-window (incl. same-day end) + featured item with optional start/end dates show/hide correctly on public page; expired offer disappears; offer end date shown to customers and owner.
 - [ ] **[M][B]** QR PNG/SVG/print standee opens correct `/shop/<slug>` on a real phone.
 
 ### Loyalty
@@ -64,7 +65,8 @@ success alone (PRD Part 12/14).
 
 ### Messaging **[B] MSG91**
 - [ ] OTP template delivered; utility stamp/reward messages exactly once (dedupe).
-- [ ] Marketing only with per-shop consent, re-checked at send; STOP/opt-out honoured.
+- [ ] Marketing only with per-shop consent, re-checked at send. STOP is implemented: a STOP reply via the webhook records opt-out and later marketing to that customer is refused/cancelled — verify end-to-end with a real number.
+- [ ] **[B]** Offer announcement: owner announces a live offer from `/owner/menu`; only opted-in customers of that shop are queued, once per announcement.
 - [ ] Queue retry/backoff, failed-message visibility in `/admin/messages`, webhook delivered/failed updates, usage/cost estimate sane.
 - [ ] Cron `/api/whatsapp/process` every minute (GET or POST + secret); wrong secret = 401.
 
@@ -73,7 +75,7 @@ success alone (PRD Part 12/14).
 - [ ] **[M][B]** Wake lock + sound on a real Android phone; large buttons usable at counter distance.
 - [ ] **[M][B]** Load sanity before 100+ shops: 150 counter realtime connections, simultaneous stamp requests, large menu page weight. Not yet measured — do not claim scale until run.
 - [ ] **[M][B]** Backup restore drill on staging (see DEPLOYMENT.md) with timed result.
-- [ ] **[M]** `/api/health` returns 200 configured / 503 degraded, leaks no secrets.
+- [ ] **[M]** `/api/health` expectation: 200 when Supabase is configured and the DB ping succeeds (or is not checked because no service-role key is set); 503 when Supabase is unconfigured or the DB ping errors. `whatsapp_configured: false` alone does **not** make it 503. Leaks no secrets.
 - [ ] **[M]** Security headers present (CSP, frame deny, nosniff, HSTS) via response check.
 
 ## Rate-limit review (Stage 8 audit)

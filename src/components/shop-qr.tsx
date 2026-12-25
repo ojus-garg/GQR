@@ -13,12 +13,15 @@ export async function ShopQrSection({
   businessName,
   slug,
   status,
+  category,
 }: {
   businessId: string;
   businessName: string;
   slug: string;
   status: string;
+  category?: string;
 }) {
+  const noun = category === "salon_beauty" ? "services" : "menu";
   const url = await shopUrl(slug);
   const [png, svg] = await Promise.all([
     QRCode.toDataURL(url, { width: 1024, margin: 2 }),
@@ -30,7 +33,7 @@ export async function ShopQrSection({
       <h2 className="mb-1 font-bold">Shop QR code</h2>
       <p className="mb-4 text-sm text-neutral-500">
         Customers scan this to open your page, see the{" "}
-        {status === "active" ? "menu" : "page once approved"} and collect
+        {status === "active" ? noun : "page once approved"} and collect
         loyalty stamps. Print it for the counter.
         {status !== "active" &&
           " Your shop is not live yet — the code starts working on approval."}

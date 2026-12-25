@@ -1,5 +1,8 @@
 import Link from "next/link";
-import { createBusiness, updateBusinessProfile } from "@/app/actions/owner";
+import {
+  createBusiness, setMenuVisible, updateBusinessHours,
+  updateBusinessProfile,
+} from "@/app/actions/owner";
 import { setCounterPin, setCounterPinActive } from "@/app/actions/counter";
 import { updateBusinessImages } from "@/app/actions/menu";
 import { ImageUpload } from "@/components/image-upload";
@@ -13,13 +16,20 @@ import { isSupabaseConfigured } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const STATUS_COPY: Record<string, string> = {
-  pending: "Your business is awaiting approval. You can complete your profile meanwhile; the public page and QR activate once approved.",
-  active: "Your business is live. Build your menu, offers and loyalty rewards; set a counter PIN below for staff approvals; print your shop QR below.",
-  suspended: "Your business is suspended and hidden from customers. Contact support to reactivate.",
-  rejected: "Your application was not approved. Contact support if you think this is a mistake.",
-  expired: "Your subscription has expired and the public page is hidden. Renew to go live again.",
-};
+// No support desk/email exists yet — never point owners at a dead end.
+const NO_SUPPORT =
+  "There is no support desk yet, so reach the platform admin who onboarded you directly.";
+function statusCopy(status: string, category: string) {
+  const noun = category === "food_drink" ? "menu" : "services";
+  const copy: Record<string, string> = {
+    pending: `Your business is awaiting approval. You can complete your profile and ${noun} meanwhile; the public page and QR activate once approved.`,
+    active: `Your business is live. Build your ${noun}, offers and loyalty rewards; set a counter PIN below for staff approvals; print your shop QR below.`,
+    suspended: `Your business is suspended and hidden from customers. ${NO_SUPPORT}`,
+    rejected: `Your application was not approved. If you think this is a mistake, ${NO_SUPPORT.charAt(0).toLowerCase()}${NO_SUPPORT.slice(1)}`,
+    expired: `Your subscription has expired and the public page is hidden. Renew through the platform admin to go live again. ${NO_SUPPORT}`,
+  };
+  return copy[status] ?? "";
+}
 
 type Business = {
   id: string; slug: string; name: string; category: string; status: string;
@@ -55,7 +65,10 @@ function ProfileFields({ b }: { b?: Business }) {
       <Field label="Google Maps link">
         <input className={inputCls} name="google_maps_url" type="url" placeholder="https://…" defaultValue={b?.google_maps_url ?? ""} />
       </Field>
-      <Field label="Google review link">
+      <Field
+        label="Google review link"
+        hint="Never offer stamps, discounts or anything of value in exchange for a review — Google prohibits incentivised reviews and can penalise your listing."
+      >
         <input className={inputCls} name="google_review_url" type="url" placeholder="https://…" defaultValue={b?.google_review_url ?? ""} />
       </Field>
       <Field label="Instagram URL">
@@ -74,7 +87,7 @@ function ProfileFields({ b }: { b?: Business }) {
 export default async function OwnerPage({
   searchParams,
 }: {
-  searchParams: Promise<{ b?: string; error?: string; notice?: string }>;
+  searchParams: Promise<{ b?: string; new?: string; error?: string; notice?: string }>;
 }) {
   const params = await searchParams;
   if (!isSupabaseConfigured())
@@ -113,6 +126,29 @@ export default async function OwnerPage({
     | { is_set: boolean; is_active: boolean; locked_until: string | null }
     | null
     | undefined;
+  const showRegister = !selected || params.new === "1";
+  // Current hours/visibility, prefilled into the edit forms below.
+  const [{ data: hourRows }, { data: settings }] = selected
+    ? await Promise.all([
+        supabase.from("business_hours")
+          .select("day_of_week, opens_at, closes_at, is_closed")
+          .eq("business_id", selected.id).order("day_of_week"),
+        supabase.from("business_settings").select("menu_visible")
+          .eq("business_id", selected.id).maybeSingle(),
+      ])
+    : [{ data: null }, { data: null }];
+  const hours = hourRows ?? [];
+  const openDays = hours.filter((h) => !h.is_closed);
+  const closedDaySet = new Set(
+    hours.filter((h) => h.is_closed).map((h) => h.day_of_week),
+  );
+  const opensAt = openDays[0]?.opens_at?.slice(0, 5) ?? "";
+  const closesAt = openDays[0]?.closes_at?.slice(0, 5) ?? "";
+  const hoursVary = openDays.some(
+    (h) => h.opens_at?.slice(0, 5) !== opensAt || h.closes_at?.slice(0, 5) !== closesAt,
+  );
+  const menuVisible = settings?.menu_visible ?? true;
+  const catalogueNoun = selected?.category === "food_drink" ? "menu" : "services";
 
   return (
     <Shell title="Business owner" email={user.email}>
@@ -135,7 +171,7 @@ export default async function OwnerPage({
           </div>
         )}
 
-        {selected ? (
+        {selected && !showRegister ? (
           <>
             <section className="rounded-2xl border border-neutral-200 bg-white p-5">
               <div className="flex flex-wrap items-center gap-3">
@@ -143,7 +179,7 @@ export default async function OwnerPage({
                 <StatusBadge status={selected.status} />
                 <span className="text-sm text-neutral-500">{categoryLabel(selected.category)}</span>
               </div>
-              <p className="mt-2 text-sm text-neutral-600">{STATUS_COPY[selected.status]}</p>
+              <p className="mt-2 text-sm text-neutral-600">{statusCopy(selected.status, selected.category)}</p>
               <dl className="mt-4 grid gap-2 text-sm sm:grid-cols-3">
                 <div><dt className="text-neutral-500">Public URL</dt>
                   <dd>{selected.status === "active"
@@ -155,6 +191,11 @@ export default async function OwnerPage({
                     ? `${(subscription.subscription_plans as unknown as { name: string } | null)?.name ?? "Plan"} · ${subscription.status} · till ${formatDate(subscription.ends_at)}`
                     : "None assigned yet"}</dd></div>
               </dl>
+              <p className="mt-4 text-sm">
+                <Link className="font-medium text-amber-700 underline" href="/owner?new=1">
+                  Register another business
+                </Link>
+              </p>
             </section>
 
             <section className="rounded-2xl border border-neutral-200 bg-white p-5">
@@ -178,6 +219,7 @@ export default async function OwnerPage({
               businessName={selected.name}
               slug={selected.slug}
               status={selected.status}
+              category={selected.category}
             />
 
             <section className="rounded-2xl border border-neutral-200 bg-white p-5">
@@ -193,6 +235,62 @@ export default async function OwnerPage({
             </section>
 
             <section className="rounded-2xl border border-neutral-200 bg-white p-5">
+              <h2 className="mb-1 font-bold">Opening hours &amp; {catalogueNoun} visibility</h2>
+              <p className="mb-4 text-sm text-neutral-500">
+                {hours.length
+                  ? "Prefilled with your current hours. Saving applies the same open/close times to every day that is not ticked closed."
+                  : "No hours set yet — set them here and they will show on your public page."}
+                {hoursVary &&
+                  " Your days currently have different times; saving here will make them all the same."}
+                {" "}Leave both times blank and save to clear your hours.
+              </p>
+              <form action={updateBusinessHours} className="space-y-4">
+                <input type="hidden" name="business_id" value={selected.id} />
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Opens at">
+                    <input className={inputCls} name="opens_at" type="time" defaultValue={opensAt} />
+                  </Field>
+                  <Field label="Closes at">
+                    <input className={inputCls} name="closes_at" type="time" defaultValue={closesAt} />
+                  </Field>
+                </div>
+                <fieldset>
+                  <legend className="text-sm font-medium text-neutral-700">Closed on</legend>
+                  <div className="mt-2 flex flex-wrap gap-3">
+                    {DAYS.map((day, i) => (
+                      <label key={day} className="flex items-center gap-1.5 text-sm">
+                        <input
+                          type="checkbox"
+                          name="closed_days"
+                          value={i}
+                          defaultChecked={closedDaySet.has(i)}
+                        />{" "}
+                        {day}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+                <button className={btnCls} type="submit">Save hours</button>
+              </form>
+              <form action={setMenuVisible} className="mt-5 border-t border-neutral-100 pt-4">
+                <input type="hidden" name="business_id" value={selected.id} />
+                <input type="hidden" name="menu_visible" value={String(!menuVisible)} />
+                <p className="mb-2 text-sm text-neutral-600">
+                  Your {catalogueNoun}{" "}
+                  {selected.category === "food_drink"
+                    ? menuVisible ? "is" : "is not"
+                    : menuVisible ? "are" : "are not"}{" "}
+                  currently visible on your public page.
+                </p>
+                <button className={btnCls} type="submit">
+                  {menuVisible
+                    ? `Hide ${catalogueNoun} from public page`
+                    : `Show ${catalogueNoun} on public page`}
+                </button>
+              </form>
+            </section>
+
+            <section className="rounded-2xl border border-neutral-200 bg-white p-5">
               <h2 className="mb-1 font-bold">Counter PIN</h2>
               <p className="mb-4 text-sm text-neutral-500">
                 Staff open{" "}
@@ -200,7 +298,7 @@ export default async function OwnerPage({
                   /counter?shop={selected.slug}
                 </Link>{" "}
                 on the counter phone and log in with this PIN to approve stamps
-                and rewards. They cannot see your dashboard, menu or customer
+                and rewards. They cannot see your dashboard, {catalogueNoun} or customer
                 list.{" "}
                 {pinStatus?.is_set
                   ? pinStatus.is_active
@@ -248,9 +346,20 @@ export default async function OwnerPage({
           </>
         ) : (
           <section className="rounded-2xl border border-neutral-200 bg-white p-5">
-            <h2 className="mb-1 font-bold">Register your business</h2>
+            <h2 className="mb-1 font-bold">
+              {selected ? "Register another business" : "Register your business"}
+            </h2>
             <p className="mb-4 text-sm text-neutral-500">
-              Your shop stays pending until approved. You can add logo, menu and offers right after registering.
+              The new business stays pending until approved. You can add its
+              logo, menu or services, and offers right after registering.
+              {selected && (
+                <>
+                  {" "}
+                  <Link className="font-medium text-amber-700 underline" href={`/owner?b=${selected.id}`}>
+                    Back to {selected.name}
+                  </Link>
+                </>
+              )}
             </p>
             <form action={createBusiness} className="space-y-4">
               <Field label="Category *">

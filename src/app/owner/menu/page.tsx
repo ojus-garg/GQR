@@ -4,6 +4,7 @@ import {
   deleteOffer, moveCategory, moveItem, setFeatured, toggleOffer,
   toggleSoldOut, updateCategory, updateItem, updateOffer,
 } from "@/app/actions/menu";
+import { announceOffer } from "@/app/actions/whatsapp";
 import { ImageUpload } from "@/components/image-upload";
 import {
   Field, Notice, SetupNotice, Shell, btnCls, btnGhostCls, formatDate, inputCls,
@@ -26,7 +27,12 @@ type Offer = {
   is_active: boolean;
 };
 
-const dateInput = (iso: string | null) => (iso ? iso.slice(0, 10) : "");
+// Date inputs are IST calendar days (actions store IST day start/end),
+ // so prefill with the IST date, not the UTC slice.
+const dateInput = (iso: string | null) =>
+  iso
+    ? new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })
+    : "";
 
 export default async function OwnerMenuPage({
   searchParams,
@@ -42,7 +48,7 @@ export default async function OwnerMenuPage({
   if (!business)
     return (
       <Shell title="Menu" email={user.email}>
-        <Notice>Register your business first, then build your menu here.</Notice>
+        <Notice>Register your business first, then build your menu or services here.</Notice>
         <p className="mt-4"><Link className={btnCls} href="/owner">Go to business setup</Link></p>
       </Shell>
     );
@@ -63,8 +69,9 @@ export default async function OwnerMenuPage({
       supabase.from("business_offers")
         .select("id, title, description, image_url, starts_at, ends_at, is_active")
         .eq("business_id", business.id).order("created_at", { ascending: false }),
-      supabase.from("featured_items").select("menu_item_id")
-        .eq("business_id", business.id).is("ends_at", null).maybeSingle(),
+      supabase.from("featured_items").select("menu_item_id, starts_at, ends_at")
+        .eq("business_id", business.id)
+        .order("created_at", { ascending: false }).limit(1).maybeSingle(),
     ]);
   const categories = (catData ?? []) as Category[];
   const items = (itemData ?? []) as Item[];
@@ -110,7 +117,7 @@ export default async function OwnerMenuPage({
       <div className="flex flex-wrap items-end gap-4 pb-1">
         <label className="flex items-center gap-1.5 text-sm">
           <input type="checkbox" name="is_bestseller" defaultChecked={item?.is_bestseller ?? false} />
-          Bestseller
+          {food ? "Bestseller" : "Popular service"}
         </label>
         <label className="flex items-center gap-1.5 text-sm">
           <input type="checkbox" name="is_sold_out" defaultChecked={item?.is_sold_out ?? false} />
@@ -144,7 +151,7 @@ export default async function OwnerMenuPage({
       <Field label="Starts">
         <input className={inputCls} name="starts_at" type="date" defaultValue={dateInput(offer?.starts_at ?? null)} />
       </Field>
-      <Field label="Ends" hint="Expired offers hide themselves automatically.">
+      <Field label="Ends" hint="Same-day end is allowed: the offer stays live through that day, then hides itself automatically. Blank = no end date.">
         <input className={inputCls} name="ends_at" type="date" defaultValue={dateInput(offer?.ends_at ?? null)} />
       </Field>
       <ImageUpload businessId={business.id} kind="offer" initial={offer?.image_url ?? ""} />
@@ -201,6 +208,14 @@ export default async function OwnerMenuPage({
                 </select>
               </Field>
             </div>
+            <Field label="Starts (optional)" hint="Blank = right away.">
+              <input className={inputCls} name="starts_at" type="date"
+                defaultValue={dateInput(featured?.starts_at ?? null)} />
+            </Field>
+            <Field label="Ends (optional)" hint="Blank = until you change it.">
+              <input className={inputCls} name="ends_at" type="date"
+                defaultValue={dateInput(featured?.ends_at ?? null)} />
+            </Field>
             <button className={btnCls} type="submit">Save</button>
           </form>
         </section>
@@ -253,7 +268,7 @@ export default async function OwnerMenuPage({
                     <p className="text-xs text-neutral-500">
                       {categories.find((c) => c.id === item.category_id)?.name ?? "Uncategorised"}
                       {food && item.is_veg !== null && ` · ${item.is_veg ? "Veg" : "Non-veg"}`}
-                      {item.is_bestseller && " · Bestseller"}
+                      {item.is_bestseller && (food ? " · Bestseller" : " · Popular service")}
                       {item.is_sold_out && ` · ${food ? "Sold out" : "Unavailable"}`}
                     </p>
                   </div>
@@ -289,7 +304,12 @@ export default async function OwnerMenuPage({
         </section>
 
         <section className="rounded-2xl border border-neutral-200 bg-white p-5">
-          <h2 className="mb-3 font-bold">Offers</h2>
+          <h2 className="mb-1 font-bold">Offers</h2>
+          <p className="mb-3 text-sm text-neutral-500">
+            “Announce on WhatsApp” sends a live offer only to customers who
+            opted in to offers from your shop. It costs per message, so use
+            it for offers worth announcing.
+          </p>
           <ul className="mb-5 space-y-3">
             {offers.map((offer) => (
               <li key={offer.id} className="rounded-xl border border-neutral-100 p-3">
@@ -302,11 +322,20 @@ export default async function OwnerMenuPage({
                   <div className="min-w-40 flex-1">
                     <p className="font-medium">{offer.title}</p>
                     <p className="text-xs text-neutral-500">
-                      {formatDate(offer.starts_at)}
-                      {offer.ends_at ? ` – ${formatDate(offer.ends_at)}` : " onwards"} ·{" "}
+                      Starts {formatDate(offer.starts_at)} ·{" "}
+                      {offer.ends_at ? `Ends ${formatDate(offer.ends_at)}` : "No end date"} ·{" "}
                       {offerLive(offer) ? "Live on public page" : "Not showing (inactive or outside dates)"}
                     </p>
                   </div>
+                  {offerLive(offer) && (
+                    <form action={announceOffer}>
+                      <input type="hidden" name="business_id" value={business.id} />
+                      <input type="hidden" name="offer_id" value={offer.id} />
+                      <button className={btnGhostCls} type="submit">
+                        Announce on WhatsApp
+                      </button>
+                    </form>
+                  )}
                   <form action={toggleOffer}>
                     <input type="hidden" name="business_id" value={business.id} />
                     <input type="hidden" name="id" value={offer.id} />

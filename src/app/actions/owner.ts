@@ -7,6 +7,7 @@ import { requireMember } from "@/lib/owner";
 import { createClient } from "@/lib/supabase/server";
 import {
   buildHours,
+  businessHoursSchema,
   businessProfileSchema,
   onboardingSchema,
   socialLinks,
@@ -59,7 +60,7 @@ export async function updateBusinessProfile(formData: FormData) {
       `/owner?b=${businessId}&error=${encodeURIComponent(parsed.success ? "Missing business" : parsed.error.issues[0].message)}`,
     );
   const d = parsed.data;
-  const { error } = await supabase
+  const { data: rows, error } = await supabase
     .from("businesses")
     .update({
       name: d.name,
@@ -72,9 +73,61 @@ export async function updateBusinessProfile(formData: FormData) {
       google_review_url: d.google_review_url ?? null,
       social_links: socialLinks(d),
     })
-    .eq("id", businessId);
+    .eq("id", businessId)
+    .select("id");
   if (error)
     redirect(`/owner?b=${businessId}&error=${encodeURIComponent(error.message)}`);
+  if (!rows?.length)
+    redirect(`/owner?b=${businessId}&error=${encodeURIComponent("Business not found")}`);
+  revalidatePath("/owner");
+  redirect(`/owner?b=${businessId}&notice=saved`);
+}
+
+/** Owner edits opening hours. Fields: opens_at, closes_at, closed_days[]
+ *  (both times or neither; both blank clears hours). */
+export async function updateBusinessHours(formData: FormData) {
+  const businessId = String(formData.get("business_id") ?? "");
+  const { supabase } = await requireMember(businessId);
+  const back = (msg: { error?: string; notice?: string }): never =>
+    redirect(`/owner?b=${businessId}&${new URLSearchParams(msg)}`);
+  const parsed = businessHoursSchema.safeParse({
+    opens_at: formData.get("opens_at") ?? "",
+    closes_at: formData.get("closes_at") ?? "",
+    closed_days: formData.getAll("closed_days"),
+  });
+  if (!parsed.success) return back({ error: parsed.error.issues[0].message });
+  const d = parsed.data;
+  if (!d.opens_at || !d.closes_at) {
+    const { error } = await supabase.from("business_hours")
+      .delete().eq("business_id", businessId);
+    if (error) back({ error: error.message });
+  } else {
+    const rows = buildHours(d.opens_at, d.closes_at, d.closed_days)
+      .map((h) => ({ business_id: businessId, ...h }));
+    const { data, error } = await supabase.from("business_hours")
+      .upsert(rows, { onConflict: "business_id,day_of_week" })
+      .select("id");
+    if (error) back({ error: error.message });
+    if (!data?.length) back({ error: "Could not save hours." });
+  }
+  revalidatePath("/owner");
+  back({ notice: "saved" });
+}
+
+/** Toggle public menu visibility. Fields: business_id, menu_visible. */
+export async function setMenuVisible(formData: FormData) {
+  const businessId = String(formData.get("business_id") ?? "");
+  const { supabase } = await requireMember(businessId);
+  const raw = String(formData.get("menu_visible") ?? "").toLowerCase();
+  const menuVisible = ["true", "on", "1", "yes"].includes(raw);
+  const { data, error } = await supabase.from("business_settings")
+    .upsert({ business_id: businessId, menu_visible: menuVisible },
+      { onConflict: "business_id" })
+    .select("business_id");
+  if (error)
+    redirect(`/owner?b=${businessId}&error=${encodeURIComponent(error.message)}`);
+  if (!data?.length)
+    redirect(`/owner?b=${businessId}&error=${encodeURIComponent("Could not save menu visibility")}`);
   revalidatePath("/owner");
   redirect(`/owner?b=${businessId}&notice=saved`);
 }

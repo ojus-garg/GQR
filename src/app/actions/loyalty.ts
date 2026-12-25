@@ -3,7 +3,7 @@
 import { randomUUID } from "crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { publicEnv } from "@/lib/env";
+import { ownImageUrl } from "@/lib/image-url";
 import { requireMember } from "@/lib/owner";
 import {
   loyaltySettingsSchema, rewardSchema, toE164India,
@@ -26,12 +26,6 @@ function obj(formData: FormData) {
   return Object.fromEntries(formData.entries());
 }
 
-function ownImageUrl(businessId: string, url?: string) {
-  if (!url) return true;
-  const prefix = `${publicEnv().NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/business-assets/${businessId}/`;
-  return url.startsWith(prefix);
-}
-
 // ------------------------------------------------------- program + settings
 export async function updateLoyaltySettings(formData: FormData) {
   const businessId = String(formData.get("business_id") ?? "");
@@ -40,14 +34,16 @@ export async function updateLoyaltySettings(formData: FormData) {
   if (!parsed.success)
     back("/owner/loyalty", businessId, { error: parsed.error.issues[0].message });
   const d = parsed.data;
-  const { error: programError } = await supabase
+  const { data: programRows, error: programError } = await supabase
     .from("loyalty_programs")
     .upsert(
       { business_id: businessId, stamps_required: d.stamps_required, is_active: Boolean(d.program_active) },
       { onConflict: "business_id" },
-    );
+    )
+    .select("id");
   if (programError) back("/owner/loyalty", businessId, { error: programError.message });
-  const { error } = await supabase
+  if (!programRows?.length) back("/owner/loyalty", businessId, { error: "Could not save loyalty settings." });
+  const { data: settingsRows, error } = await supabase
     .from("business_settings")
     .upsert(
       {
@@ -58,8 +54,10 @@ export async function updateLoyaltySettings(formData: FormData) {
         inactivity_threshold_days: d.inactivity_threshold_days,
       },
       { onConflict: "business_id" },
-    );
+    )
+    .select("business_id");
   if (error) back("/owner/loyalty", businessId, { error: error.message });
+  if (!settingsRows?.length) back("/owner/loyalty", businessId, { error: "Could not save loyalty settings." });
   revalidatePath("/owner/loyalty");
   back("/owner/loyalty", businessId, { notice: "Loyalty settings saved." });
 }
@@ -118,9 +116,10 @@ export async function updateReward(formData: FormData) {
   const { supabase } = await requireMember(businessId);
   const { values, error: parseError } = rewardValues(formData, businessId);
   if (!values) back("/owner/loyalty", businessId, { error: parseError });
-  const { error } = await supabase.from("loyalty_rewards").update(values)
-    .eq("id", String(formData.get("id"))).eq("business_id", businessId);
+  const { data: rows, error } = await supabase.from("loyalty_rewards").update(values)
+    .eq("id", String(formData.get("id"))).eq("business_id", businessId).select("id");
   if (error) back("/owner/loyalty", businessId, { error: error.message });
+  if (!rows?.length) back("/owner/loyalty", businessId, { error: "That reward no longer exists." });
   revalidatePath("/owner/loyalty");
   back("/owner/loyalty", businessId, { notice: "Reward saved." });
 }
@@ -128,10 +127,11 @@ export async function updateReward(formData: FormData) {
 export async function deleteReward(formData: FormData) {
   const businessId = String(formData.get("business_id") ?? "");
   const { supabase } = await requireMember(businessId);
-  const { error } = await supabase.from("loyalty_rewards")
+  const { data: rows, error } = await supabase.from("loyalty_rewards")
     .update({ deleted_at: new Date().toISOString(), is_active: false })
-    .eq("id", String(formData.get("id"))).eq("business_id", businessId);
+    .eq("id", String(formData.get("id"))).eq("business_id", businessId).select("id");
   if (error) back("/owner/loyalty", businessId, { error: error.message });
+  if (!rows?.length) back("/owner/loyalty", businessId, { error: "That reward no longer exists." });
   revalidatePath("/owner/loyalty");
   back("/owner/loyalty", businessId, { notice: "Reward deleted." });
 }
@@ -139,10 +139,11 @@ export async function deleteReward(formData: FormData) {
 export async function toggleReward(formData: FormData) {
   const businessId = String(formData.get("business_id") ?? "");
   const { supabase } = await requireMember(businessId);
-  const { error } = await supabase.from("loyalty_rewards")
+  const { data: rows, error } = await supabase.from("loyalty_rewards")
     .update({ is_active: formData.get("is_active") === "true" })
-    .eq("id", String(formData.get("id"))).eq("business_id", businessId);
+    .eq("id", String(formData.get("id"))).eq("business_id", businessId).select("id");
   if (error) back("/owner/loyalty", businessId, { error: error.message });
+  if (!rows?.length) back("/owner/loyalty", businessId, { error: "That reward no longer exists." });
   revalidatePath("/owner/loyalty");
   back("/owner/loyalty", businessId, {});
 }
@@ -186,8 +187,15 @@ async function decide(
   const businessId = String(formData.get("business_id") ?? "");
   const { supabase } = await requireMember(businessId);
   const arg = fn.includes("redemption") ? "p_redemption_id" : "p_request_id";
-  const { error } = await supabase.rpc(fn, { [arg]: String(formData.get("id") ?? "") });
+  const { data, error } = await supabase.rpc(fn, { [arg]: String(formData.get("id") ?? "") });
   if (error) back("/owner/customers", businessId, { error: error.message });
+  // approve_* return 'expired' instead of raising so the expiry update commits.
+  if (data === "expired") {
+    revalidatePath("/owner/customers");
+    back("/owner/customers", businessId, {
+      error: "That request had already expired — ask the customer to request again.",
+    });
+  }
   revalidatePath("/owner/customers");
   back("/owner/customers", businessId, { notice });
 }

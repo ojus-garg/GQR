@@ -30,7 +30,10 @@ messages stay `queued`, and `/admin/messages` shows the config problem.
    dashboard only allows a URL). Verify the payload shape against a real
    test send — the handler extracts ids/status defensively and stores the
    raw payload in `whatsapp_webhooks`.
-7. **Queue cron**: schedule `POST https://<domain>/api/whatsapp/process`
+7. **Queue cron**: `vercel.json` in the repo already schedules
+   `/api/whatsapp/process` every minute on Vercel (Pro plan — Hobby cron
+   is daily-only; set `CRON_SECRET` = `GQR_CRON_SECRET`). Alternatively
+   schedule `POST https://<domain>/api/whatsapp/process`
    every minute with header `x-gqr-cron-secret: <GQR_CRON_SECRET>`
    (Vercel Cron, Supabase pg_cron + pg_net, or any scheduler). OTPs bypass
    the queue; the cron drains utility/marketing with retry/backoff.
@@ -77,3 +80,11 @@ marketing and only ever go to customers who opted in **to that shop**
   with exponential backoff up to 5 attempts, `message_logs` audit.
 - Consent: `customer_consents` per shop; marketing without consent is
   refused at enqueue and cancelled at send time if withdrawn meanwhile.
+- STOP/opt-out is implemented: an inbound STOP reply handled by
+  `/api/whatsapp/webhook` records the opt-out, and marketing to that
+  customer is then refused at enqueue / cancelled at send. (Verify with a
+  real number once MSG91 is live — see docs/TESTING.md.)
+- Offer announcements exist: from `/owner/menu` an owner can announce a
+  live offer (`offer_announcement` template) to customers who opted in to
+  that shop. Same consent rules and per-message cost as win-back; there
+  is no broadcast to non-consented customers.

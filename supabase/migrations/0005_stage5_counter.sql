@@ -24,22 +24,26 @@ alter table public.counter_credentials
 -- version is still current and whose credential is active.
 create or replace function public.is_counter_for_business(p_business_id uuid)
 returns boolean language sql stable security definer set search_path = public as $$
-  select exists (
+  select coalesce(exists (
     select 1 from public.counter_credentials cc
+    join public.businesses b on b.id = cc.business_id
     where cc.business_id = p_business_id
       and cc.is_active
+      -- Suspending/expiring/deleting the shop kills live counter sessions,
+      -- not just future logins.
+      and b.status = 'active' and b.deleted_at is null
       and public.jwt_claim('gqr_counter_business_id') = p_business_id::text
       and public.jwt_claim('gqr_counter_pin_version') = cc.pin_version::text
-  );
+  ), false);
 $$;
 
 -- Stage 4's can_decide_loyalty honoured the bare business claim; tighten it
 -- to the version-checked helper so PIN change/disable revokes sessions.
 create or replace function public.can_decide_loyalty(p_business_id uuid)
 returns boolean language sql stable security definer set search_path = public as $$
-  select public.is_platform_admin()
-      or public.is_business_member(p_business_id)
-      or public.is_counter_for_business(p_business_id);
+  select coalesce(public.is_platform_admin(), false)
+      or coalesce(public.is_business_member(p_business_id), false)
+      or coalesce(public.is_counter_for_business(p_business_id), false);
 $$;
 
 -- Least privilege fix: counter sessions may DECIDE requests, never create
@@ -48,10 +52,11 @@ $$;
 create or replace function public.can_request_for_customer(
   p_business_id uuid, p_customer_id uuid
 ) returns boolean language sql stable security definer set search_path = public as $$
-  select public.is_service_role()
-      or public.is_platform_admin()
-      or public.is_business_member(p_business_id)
-      or public.jwt_claim('gqr_customer_id') = p_customer_id::text;
+  select coalesce(public.is_service_role(), false)
+      or coalesce(public.is_platform_admin(), false)
+      or coalesce(public.is_business_member(p_business_id), false)
+      or coalesce(public.jwt_claim('gqr_customer_id')
+                  = p_customer_id::text, false);
 $$;
 
 -- ------------------------------------------------------------- PIN set/status
@@ -61,12 +66,17 @@ create or replace function public.set_counter_pin(
   p_business_id uuid, p_pin text
 ) returns void language plpgsql security definer set search_path = public, extensions as $$
 begin
-  if not (public.is_platform_admin()
-          or public.is_business_member(p_business_id)) then
+  if p_business_id is null then raise exception 'business id is required'; end if;
+  if public.is_platform_admin() is not true
+     and public.is_business_member(p_business_id) is not true then
     raise exception 'owner/admin only' using errcode = '42501';
   end if;
-  if p_pin !~ '^[0-9]{4,8}$' then
+  if coalesce(p_pin, '') !~ '^[0-9]{4,8}$' then
     raise exception 'PIN must be 4 to 8 digits';
+  end if;
+  if not exists (select 1 from public.businesses
+                 where id = p_business_id and deleted_at is null) then
+    raise exception 'business not found';
   end if;
   insert into public.counter_credentials
     (business_id, pin_hash, is_active, failed_attempts, locked_until, pin_version)
@@ -86,8 +96,10 @@ create or replace function public.set_counter_pin_active(
   p_business_id uuid, p_active boolean
 ) returns void language plpgsql security definer set search_path = public as $$
 begin
-  if not (public.is_platform_admin()
-          or public.is_business_member(p_business_id)) then
+  if p_business_id is null then raise exception 'business id is required'; end if;
+  if p_active is null then raise exception 'active flag is required'; end if;
+  if public.is_platform_admin() is not true
+     and public.is_business_member(p_business_id) is not true then
     raise exception 'owner/admin only' using errcode = '42501';
   end if;
   update public.counter_credentials
@@ -106,8 +118,9 @@ create or replace function public.counter_pin_status(p_business_id uuid)
 returns table (is_set boolean, is_active boolean, locked_until timestamptz)
 language plpgsql stable security definer set search_path = public as $$
 begin
-  if not (public.is_platform_admin()
-          or public.is_business_member(p_business_id)) then
+  if p_business_id is null then raise exception 'business id is required'; end if;
+  if public.is_platform_admin() is not true
+     and public.is_business_member(p_business_id) is not true then
     raise exception 'owner/admin only' using errcode = '42501';
   end if;
   return query
@@ -137,11 +150,15 @@ declare
   v_biz public.businesses%rowtype;
   v_cred public.counter_credentials%rowtype;
   v_attempts int;
+  v_dummy text;
 begin
   select * into v_biz from public.businesses b
   where b.slug = lower(trim(coalesce(p_slug, '')))
     and b.status = 'active' and b.deleted_at is null;
   if v_biz.id is null then
+    -- Dummy bcrypt compare so unknown/inactive slug takes the same time as
+    -- a wrong PIN (no timing oracle for which shops exist / have PINs).
+    v_dummy := crypt(coalesce(p_pin, ''), '$2a$10$......................');
     return query select false, null::uuid, null::text, null::text,
                         null::int, 'Invalid shop or PIN'::text, null::timestamptz;
     return;
@@ -149,6 +166,7 @@ begin
   select * into v_cred from public.counter_credentials cc
   where cc.business_id = v_biz.id for update;
   if v_cred.business_id is null or not v_cred.is_active then
+    v_dummy := crypt(coalesce(p_pin, ''), '$2a$10$......................');
     return query select false, null::uuid, null::text, null::text,
                         null::int, 'Invalid shop or PIN'::text, null::timestamptz;
     return;
@@ -257,4 +275,5 @@ grant execute on function public.verify_counter_pin(text, text) to service_role;
 -- expressions run with the querying user's privileges. It only answers
 -- "is my own JWT a live counter session for this business" — safe to expose.
 revoke all on function public.is_counter_for_business(uuid) from public, anon;
-grant execute on function public.is_counter_for_business(uuid) to authenticated;
+grant execute on function public.is_counter_for_business(uuid)
+  to authenticated, service_role;

@@ -1,12 +1,14 @@
 import { timingSafeEqual } from "crypto";
 import { NextResponse } from "next/server";
+import { log } from "@/lib/log";
 import { createServiceClient } from "@/lib/supabase/service";
+import { toE164India } from "@/lib/validation";
 
 /**
- * Delivery-status webhook. MSG91 does not sign webhooks with a shared
- * HMAC by default, so the endpoint requires MSG91_WEBHOOK_SECRET as
- * `x-gqr-webhook-secret` header or `?secret=` query (configure whichever
- * the MSG91 dashboard allows; see docs/WHATSAPP.md). Unconfigured or
+ * Delivery-status + inbound webhook. MSG91 does not sign webhooks with a
+ * shared HMAC by default, so the endpoint requires MSG91_WEBHOOK_SECRET
+ * as the `x-gqr-webhook-secret` header ONLY (query-string secrets leak
+ * into logs; configure the header in the MSG91 dashboard). Unconfigured or
  * mismatched secret = 401, nothing is recorded as delivered on trust.
  *
  * Payload shapes vary by provider/account; we extract message id + status
@@ -20,10 +22,7 @@ export async function POST(request: Request) {
       { ok: false, error: "MSG91_WEBHOOK_SECRET is not configured" },
       { status: 503 },
     );
-  const given =
-    request.headers.get("x-gqr-webhook-secret") ||
-    new URL(request.url).searchParams.get("secret") ||
-    "";
+  const given = request.headers.get("x-gqr-webhook-secret") || "";
   const a = Buffer.from(given);
   const b = Buffer.from(secret);
   if (a.length !== b.length || !timingSafeEqual(a, b))
@@ -72,5 +71,61 @@ export async function POST(request: Request) {
       });
     }
   }
-  return NextResponse.json({ ok: true });
+  // Inbound STOP / UNSUBSCRIBE: opt the phone out of ALL marketing
+  // consents (send-time consent re-check then blocks queued marketing).
+  const optedOut = await handleStopOptOut(service, payload);
+  return NextResponse.json({ ok: true, opted_out: optedOut });
+}
+
+type Service = NonNullable<ReturnType<typeof createServiceClient>>;
+
+/** Defensively collect (phone, text) pairs from unknown inbound shapes:
+ *  flat MSG91 fields, nested message objects, Meta-style entry/changes. */
+function inboundMessages(payload: unknown): { phone: string; text: string }[] {
+  const out: { phone: string; text: string }[] = [];
+  const phoneKeys = ["from", "sender", "wa_id", "mobile", "phone", "phone_e164", "customer_number", "from_number"];
+  const textKeys = ["text", "body", "message", "content", "msg", "keyword"];
+  const walk = (node: unknown, depth: number) => {
+    if (!node || typeof node !== "object" || depth > 6) return;
+    if (Array.isArray(node)) { node.forEach((n) => walk(n, depth + 1)); return; }
+    const rec = node as Record<string, unknown>;
+    const phone = phoneKeys.map((k) => rec[k]).find((v) => typeof v === "string") as string | undefined;
+    let text: string | undefined;
+    for (const k of textKeys) {
+      const v = rec[k];
+      if (typeof v === "string") { text = v; break; }
+      if (v && typeof v === "object" && typeof (v as Record<string, unknown>).body === "string") {
+        text = (v as Record<string, unknown>).body as string; break;
+      }
+    }
+    if (phone && text) out.push({ phone, text });
+    Object.values(rec).forEach((v) => walk(v, depth + 1));
+  };
+  walk(payload, 0);
+  return out;
+}
+
+async function handleStopOptOut(service: Service, payload: unknown): Promise<number> {
+  let optedOut = 0;
+  for (const { phone, text } of inboundMessages(payload)) {
+    const keyword = text.trim().toUpperCase().replace(/[.!]+$/, "");
+    if (keyword !== "STOP" && keyword !== "UNSUBSCRIBE") continue;
+    const phoneE164 = toE164India(phone);
+    if (!phoneE164) continue;
+    const { data: customer } = await service.from("customers")
+      .select("id").eq("phone_e164", phoneE164).maybeSingle();
+    if (!customer) continue;
+    const { data: rows, error } = await service.from("customer_consents")
+      .update({ marketing_opt_in: false, withdrawn_at: new Date().toISOString() })
+      .eq("customer_id", customer.id)
+      .eq("marketing_opt_in", true)
+      .select("id");
+    if (error) {
+      log.warn("webhook.stop_opt_out_failed", { code: error.code });
+      continue;
+    }
+    optedOut += rows?.length ?? 0;
+    log.info("webhook.stop_opt_out", { consents_withdrawn: rows?.length ?? 0 });
+  }
+  return optedOut;
 }

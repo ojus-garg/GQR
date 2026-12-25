@@ -61,3 +61,19 @@ export function providerTemplateName(key: TemplateKey): string {
   const envName = `WHATSAPP_TEMPLATE_${key.toUpperCase()}`;
   return process.env[envName]?.trim() || key;
 }
+
+export function isTemplateKey(v: unknown): v is TemplateKey {
+  return typeof v === "string" && (TEMPLATE_KEYS as readonly string[]).includes(v);
+}
+
+/** Error string if template key unknown or a required var is missing/blank. */
+export function templateVarsError(
+  key: unknown,
+  vars: Record<string, string | number> | null | undefined,
+): string | null {
+  if (!isTemplateKey(key)) return `Unknown WhatsApp template: ${String(key)}`;
+  const missing = TEMPLATE_VARS[key].filter(
+    (name) => vars?.[name] === undefined || vars?.[name] === null || String(vars[name]).trim() === "",
+  );
+  return missing.length ? `Missing template variables for ${key}: ${missing.join(", ")}` : null;
+}

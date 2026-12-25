@@ -30,7 +30,7 @@ create policy user_roles_own_read on public.user_roles
 create or replace function public.guard_business_admin_fields()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
-  if auth.uid() is not null and not public.is_platform_admin() then
+  if auth.uid() is not null and public.is_platform_admin() is not true then
     if new.status is distinct from old.status
        or new.slug is distinct from old.slug
        or new.category is distinct from old.category
@@ -54,6 +54,8 @@ create or replace function public.slugify(p_text text)
 returns text language sql immutable as $$
   select trim(both '-' from regexp_replace(lower(coalesce(p_text, '')), '[^a-z0-9]+', '-', 'g'));
 $$;
+revoke all on function public.slugify(text) from public, anon;
+grant execute on function public.slugify(text) to authenticated, service_role;
 
 -- ---------------------------------------------------------- create business
 -- Atomic: business (pending) + owner membership + settings + loyalty
@@ -89,12 +91,24 @@ begin
   if char_length(trim(coalesce(p_name, ''))) < 2 then
     raise exception 'Business name is required';
   end if;
-  -- Anti-spam cap; raise deliberately if multi-shop owners become real.
+  if p_category is null then
+    raise exception 'Business category is required';
+  end if;
+  if nullif(trim(coalesce(p_google_maps_url, '')), '') is not null
+     and trim(p_google_maps_url) !~ '^https://[^[:space:]]+$' then
+    raise exception 'Google Maps URL must be an https URL';
+  end if;
+  if nullif(trim(coalesce(p_google_review_url, '')), '') is not null
+     and trim(p_google_review_url) !~ '^https://[^[:space:]]+$' then
+    raise exception 'Google review URL must be an https URL';
+  end if;
+  -- Anti-spam cap counts ALL non-deleted businesses (incl. rejected/expired,
+  -- so rejection cannot be farmed for fresh slots). Raise deliberately if
+  -- multi-shop owners become real.
   select count(*) into v_existing
   from public.business_memberships bm
   join public.businesses b on b.id = bm.business_id
-  where bm.user_id = v_uid and bm.role = 'owner' and b.deleted_at is null
-    and b.status in ('pending', 'active', 'suspended');
+  where bm.user_id = v_uid and bm.role = 'owner' and b.deleted_at is null;
   if v_existing >= 3 then
     raise exception 'Business limit reached for this account';
   end if;
@@ -107,20 +121,33 @@ begin
     v_slug := v_base_slug || '-' || v_suffix;
   end loop;
 
-  insert into public.businesses (
-    slug, name, category, status, description, address, city, state,
-    phone_e164, google_maps_url, google_review_url, social_links
-  ) values (
-    v_slug, trim(p_name), p_category, 'pending',
-    nullif(trim(coalesce(p_description, '')), ''),
-    nullif(trim(coalesce(p_address, '')), ''),
-    nullif(trim(coalesce(p_city, '')), ''),
-    nullif(trim(coalesce(p_state, '')), ''),
-    nullif(trim(coalesce(p_phone_e164, '')), ''),
-    nullif(trim(coalesce(p_google_maps_url, '')), ''),
-    nullif(trim(coalesce(p_google_review_url, '')), ''),
-    coalesce(p_social_links, '{}'::jsonb)
-  ) returning id into v_business_id;
+  -- Slug race: two concurrent registrations can both pass the exists()
+  -- check above; retry with the next suffix instead of failing the user.
+  loop
+    begin
+      insert into public.businesses (
+        slug, name, category, status, description, address, city, state,
+        phone_e164, google_maps_url, google_review_url, social_links
+      ) values (
+        v_slug, trim(p_name), p_category, 'pending',
+        nullif(trim(coalesce(p_description, '')), ''),
+        nullif(trim(coalesce(p_address, '')), ''),
+        nullif(trim(coalesce(p_city, '')), ''),
+        nullif(trim(coalesce(p_state, '')), ''),
+        nullif(trim(coalesce(p_phone_e164, '')), ''),
+        nullif(trim(coalesce(p_google_maps_url, '')), ''),
+        nullif(trim(coalesce(p_google_review_url, '')), ''),
+        coalesce(p_social_links, '{}'::jsonb)
+      ) returning id into v_business_id;
+      exit;
+    exception when unique_violation then
+      v_suffix := v_suffix + 1;
+      if v_suffix > 100 then
+        raise exception 'Could not allocate a unique shop URL; try a different name';
+      end if;
+      v_slug := v_base_slug || '-' || v_suffix;
+    end;
+  end loop;
 
   insert into public.business_memberships (business_id, user_id, role)
   values (v_business_id, v_uid, 'owner');
@@ -171,9 +198,11 @@ returns void
 language plpgsql security definer set search_path = public as $$
 declare v_from public.business_status;
 begin
-  if auth.uid() is null or not public.is_platform_admin() then
+  if auth.uid() is null or public.is_platform_admin() is not true then
     raise exception 'Platform admin only' using errcode = '42501';
   end if;
+  if p_business_id is null then raise exception 'business id is required'; end if;
+  if p_status is null then raise exception 'status is required'; end if;
   select status into v_from from public.businesses
   where id = p_business_id and deleted_at is null for update;
   if v_from is null then raise exception 'Business not found'; end if;
@@ -214,11 +243,14 @@ declare
   v_sub_id uuid;
   v_status public.business_status;
 begin
-  if auth.uid() is null or not public.is_platform_admin() then
+  if auth.uid() is null or public.is_platform_admin() is not true then
     raise exception 'Platform admin only' using errcode = '42501';
   end if;
+  if p_business_id is null then raise exception 'business id is required'; end if;
+  if p_plan_id is null then raise exception 'plan id is required'; end if;
   select * into v_plan from public.subscription_plans where id = p_plan_id;
   if v_plan.id is null then raise exception 'Plan not found'; end if;
+  if not v_plan.is_active then raise exception 'Plan is not active'; end if;
   select status into v_status from public.businesses
   where id = p_business_id and deleted_at is null for update;
   if v_status is null then raise exception 'Business not found'; end if;
@@ -251,17 +283,34 @@ create or replace function public.admin_extend_subscription(
 )
 returns void
 language plpgsql security definer set search_path = public as $$
-declare v_sub_id uuid;
+declare v_sub_id uuid; v_status public.business_status;
 begin
-  if auth.uid() is null or not public.is_platform_admin() then
+  if auth.uid() is null or public.is_platform_admin() is not true then
     raise exception 'Platform admin only' using errcode = '42501';
   end if;
-  if p_days < 1 or p_days > 3650 then raise exception 'Invalid extension'; end if;
+  if p_business_id is null then raise exception 'business id is required'; end if;
+  if p_days is null or p_days < 1 or p_days > 3650 then
+    raise exception 'Invalid extension';
+  end if;
+  select status into v_status from public.businesses
+  where id = p_business_id and deleted_at is null for update;
+  if v_status is null then raise exception 'Business not found'; end if;
+  -- Prefer the active subscription; fall back to the most recent expired
+  -- one so extending a lapsed shop revives it instead of forcing re-assign.
+  select id into v_sub_id from public.business_subscriptions
+  where business_id = p_business_id and status in ('active', 'expired')
+  order by (status = 'active') desc, ends_at desc
+  limit 1 for update;
+  if v_sub_id is null then raise exception 'No subscription to extend'; end if;
   update public.business_subscriptions
-  set ends_at = greatest(ends_at, now()) + make_interval(days => p_days)
-  where business_id = p_business_id and status = 'active'
-  returning id into v_sub_id;
-  if v_sub_id is null then raise exception 'No active subscription to extend'; end if;
+  set ends_at = greatest(ends_at, now()) + make_interval(days => p_days),
+      status = 'active'
+  where id = v_sub_id;
+  if v_status = 'expired' then
+    update public.businesses set status = 'active' where id = p_business_id;
+    insert into public.business_status_history (business_id, from_status, to_status, changed_by, reason)
+    values (p_business_id, 'expired', 'active', auth.uid(), 'Subscription extended');
+  end if;
   insert into public.platform_audit_logs (actor_user_id, action, entity_type, entity_id, business_id, metadata)
   values (auth.uid(), 'subscription.extended', 'business_subscription', v_sub_id, p_business_id,
           jsonb_build_object('days', p_days));
@@ -272,9 +321,10 @@ returns void
 language plpgsql security definer set search_path = public as $$
 declare v_sub_id uuid;
 begin
-  if auth.uid() is null or not public.is_platform_admin() then
+  if auth.uid() is null or public.is_platform_admin() is not true then
     raise exception 'Platform admin only' using errcode = '42501';
   end if;
+  if p_business_id is null then raise exception 'business id is required'; end if;
   update public.business_subscriptions set status = 'suspended'
   where business_id = p_business_id and status = 'active'
   returning id into v_sub_id;
@@ -282,6 +332,52 @@ begin
   insert into public.platform_audit_logs (actor_user_id, action, entity_type, entity_id, business_id)
   values (auth.uid(), 'subscription.suspended', 'business_subscription', v_sub_id, p_business_id);
 end $$;
+
+-- ------------------------------------------------- subscription expiry job
+-- Service-role only (cron/worker). Marks lapsed subscriptions expired, then
+-- expires every still-'active' business that has no active subscription
+-- left (history + audit row per business). Returns # businesses expired.
+-- NOTE: this includes active businesses with NO subscription row at all —
+-- an approved shop must be assigned a plan (trial counts) to stay live.
+create or replace function public.expire_lapsed_subscriptions()
+returns int
+language plpgsql security definer set search_path = public as $$
+declare v_count int;
+begin
+  update public.business_subscriptions
+  set status = 'expired'
+  where status = 'active' and ends_at <= now();
+
+  with expired_businesses as (
+    update public.businesses b
+    set status = 'expired'
+    where b.status = 'active' and b.deleted_at is null
+      and not exists (
+        select 1 from public.business_subscriptions s
+        where s.business_id = b.id and s.status = 'active'
+          and s.ends_at > now()
+      )
+    returning b.id
+  ), hist as (
+    insert into public.business_status_history
+      (business_id, from_status, to_status, changed_by, reason)
+    select id, 'active', 'expired', null, 'Subscription lapsed'
+    from expired_businesses
+    returning business_id
+  ), audit as (
+    insert into public.platform_audit_logs
+      (actor_user_id, action, entity_type, entity_id, business_id, metadata)
+    select null, 'business.subscription_expired', 'business', id, id,
+           jsonb_build_object('reason', 'no active subscription')
+    from expired_businesses
+    returning id
+  )
+  select count(*) into v_count from expired_businesses;
+  return v_count;
+end $$;
+revoke all on function public.expire_lapsed_subscriptions()
+  from public, anon, authenticated;
+grant execute on function public.expire_lapsed_subscriptions() to service_role;
 
 -- RPCs: authenticated only, never anon/public.
 revoke all on function public.create_business_with_owner(text, public.business_category, text, text, text, text, text, text, text, jsonb, jsonb) from public, anon;

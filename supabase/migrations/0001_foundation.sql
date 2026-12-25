@@ -42,31 +42,9 @@ create or replace function public.set_updated_at()
 returns trigger language plpgsql as $$
 begin new.updated_at = now(); return new; end $$;
 
--- security definer so RLS policies can check roles/memberships without
--- recursive policy evaluation. search_path pinned; bodies are read-only.
-create or replace function public.is_platform_admin()
-returns boolean language sql stable security definer set search_path = public as $$
-  select exists (
-    select 1 from public.user_roles
-    where user_id = auth.uid() and role = 'platform_admin'
-  );
-$$;
-
-create or replace function public.is_business_member(p_business_id uuid)
-returns boolean language sql stable security definer set search_path = public as $$
-  select exists (
-    select 1 from public.business_memberships
-    where business_id = p_business_id and user_id = auth.uid()
-  );
-$$;
-
-create or replace function public.is_active_business(p_business_id uuid)
-returns boolean language sql stable security definer set search_path = public as $$
-  select exists (
-    select 1 from public.businesses
-    where id = p_business_id and status = 'active' and deleted_at is null
-  );
-$$;
+-- NOTE: is_platform_admin/is_business_member/is_active_business are defined
+-- AFTER business_memberships below: SQL-language function bodies are
+-- validated at creation time, so the tables they query must already exist.
 
 -- ---------------------------------------------------------------- identity
 create table public.profiles (
@@ -91,15 +69,19 @@ create table public.businesses (
   name text not null check (char_length(name) between 1 and 120),
   category public.business_category not null,
   status public.business_status not null default 'pending',
-  description text,
-  logo_url text,
-  cover_url text,
-  address text,
-  city text,
-  state text,
+  description text check (char_length(description) <= 2000),
+  logo_url text check (logo_url ~ '^https://[^[:space:]]+$'
+                       and char_length(logo_url) <= 2048),
+  cover_url text check (cover_url ~ '^https://[^[:space:]]+$'
+                        and char_length(cover_url) <= 2048),
+  address text check (char_length(address) <= 500),
+  city text check (char_length(city) <= 100),
+  state text check (char_length(state) <= 100),
   phone_e164 text check (phone_e164 ~ '^\+[1-9][0-9]{7,14}$'),
-  google_maps_url text,
-  google_review_url text,
+  google_maps_url text check (google_maps_url ~ '^https://[^[:space:]]+$'
+                              and char_length(google_maps_url) <= 2048),
+  google_review_url text check (google_review_url ~ '^https://[^[:space:]]+$'
+                                and char_length(google_review_url) <= 2048),
   social_links jsonb not null default '{}'::jsonb,
   last_active_at timestamptz,
   created_at timestamptz not null default now(),
@@ -118,6 +100,35 @@ create table public.business_memberships (
   unique (business_id, user_id)
 );
 create index business_memberships_user_idx on public.business_memberships (user_id);
+
+-- ---------------------------------------------------------- RLS helpers
+-- Defined here, after user_roles/businesses/business_memberships exist
+-- (SQL-language bodies are validated at creation). Security definer so RLS
+-- policies can check roles/memberships without recursive policy evaluation.
+-- exists(...) is never null, so these always return true/false.
+create or replace function public.is_platform_admin()
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from public.user_roles
+    where user_id = auth.uid() and role = 'platform_admin'
+  );
+$$;
+
+create or replace function public.is_business_member(p_business_id uuid)
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from public.business_memberships
+    where business_id = p_business_id and user_id = auth.uid()
+  );
+$$;
+
+create or replace function public.is_active_business(p_business_id uuid)
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from public.businesses
+    where id = p_business_id and status = 'active' and deleted_at is null
+  );
+$$;
 
 -- PIN is stored only as a server-side hash; never readable by clients
 -- (no client policies below — server actions only).
@@ -175,9 +186,10 @@ create table public.menu_items (
   business_id uuid not null references public.businesses (id) on delete cascade,
   category_id uuid references public.menu_categories (id) on delete set null,
   name text not null check (char_length(name) between 1 and 120),
-  description text,
+  description text check (char_length(description) <= 1000),
   price_paise int not null check (price_paise >= 0),
-  image_url text,
+  image_url text check (image_url ~ '^https://[^[:space:]]+$'
+                        and char_length(image_url) <= 2048),
   -- Food only; null for salon services (enforced in app validation).
   is_veg boolean,
   is_bestseller boolean not null default false,
@@ -204,13 +216,15 @@ create table public.featured_items (
 create unique index featured_items_one_live_idx
   on public.featured_items (business_id) where ends_at is null;
 create index featured_items_business_idx on public.featured_items (business_id);
+create index featured_items_menu_item_idx on public.featured_items (menu_item_id);
 
 create table public.business_offers (
   id uuid primary key default gen_random_uuid(),
   business_id uuid not null references public.businesses (id) on delete cascade,
   title text not null check (char_length(title) between 1 and 120),
-  description text,
-  image_url text,
+  description text check (char_length(description) <= 1000),
+  image_url text check (image_url ~ '^https://[^[:space:]]+$'
+                        and char_length(image_url) <= 2048),
   starts_at timestamptz not null default now(),
   ends_at timestamptz,
   is_active boolean not null default true,
@@ -226,7 +240,7 @@ create index business_offers_business_idx
 create table public.customers (
   id uuid primary key default gen_random_uuid(),
   phone_e164 text not null unique check (phone_e164 ~ '^\+[1-9][0-9]{7,14}$'),
-  name text,
+  name text check (char_length(name) <= 80),
   auth_user_id uuid unique references auth.users (id) on delete set null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -263,8 +277,9 @@ create table public.loyalty_rewards (
   business_id uuid not null references public.businesses (id) on delete cascade,
   program_id uuid not null references public.loyalty_programs (id) on delete cascade,
   name text not null check (char_length(name) between 1 and 120),
-  description text,
-  image_url text,
+  description text check (char_length(description) <= 1000),
+  image_url text check (image_url ~ '^https://[^[:space:]]+$'
+                        and char_length(image_url) <= 2048),
   stamps_cost int not null check (stamps_cost >= 1),
   validity_days int check (validity_days is null or validity_days >= 1),
   is_active boolean not null default true,
@@ -273,6 +288,7 @@ create table public.loyalty_rewards (
   deleted_at timestamptz
 );
 create index loyalty_rewards_business_idx on public.loyalty_rewards (business_id);
+create index loyalty_rewards_program_idx on public.loyalty_rewards (program_id);
 
 create table public.stamp_requests (
   id uuid primary key default gen_random_uuid(),
@@ -297,6 +313,10 @@ create table public.reward_redemptions (
   customer_id uuid not null references public.customers (id) on delete cascade,
   reward_id uuid not null references public.loyalty_rewards (id) on delete restrict,
   status public.redemption_status not null default 'pending',
+  -- Cost locked in at request time: later price changes / deactivation of
+  -- the reward must not change what a pending redemption costs.
+  stamps_cost_snapshot int check (stamps_cost_snapshot is null
+                                  or stamps_cost_snapshot >= 1),
   stamps_spent int check (stamps_spent is null or stamps_spent >= 1),
   idempotency_key text not null unique,
   requested_at timestamptz not null default now(),
@@ -307,6 +327,10 @@ create table public.reward_redemptions (
 );
 create index reward_redemptions_pending_idx
   on public.reward_redemptions (business_id, requested_at) where status = 'pending';
+create index reward_redemptions_customer_idx
+  on public.reward_redemptions (customer_id);
+create index reward_redemptions_reward_idx
+  on public.reward_redemptions (reward_id);
 
 -- Immutable ledger. No update/delete policies for anyone (admin included
 -- at client level); corrections are new 'stamp_adjusted' rows.
@@ -325,6 +349,12 @@ create table public.loyalty_transactions (
 );
 create index loyalty_tx_business_customer_idx
   on public.loyalty_transactions (business_id, customer_id, created_at desc);
+create index loyalty_tx_stamp_request_idx
+  on public.loyalty_transactions (stamp_request_id);
+create index loyalty_tx_redemption_idx
+  on public.loyalty_transactions (redemption_id);
+create index loyalty_tx_reward_idx
+  on public.loyalty_transactions (reward_id);
 
 create table public.customer_consents (
   id uuid primary key default gen_random_uuid(),
@@ -416,6 +446,7 @@ create table public.message_queue (
 create index message_queue_due_idx
   on public.message_queue (status, priority, scheduled_at) where status = 'queued';
 create index message_queue_business_idx on public.message_queue (business_id, created_at desc);
+create index message_queue_customer_idx on public.message_queue (customer_id);
 
 create table public.message_logs (
   id uuid primary key default gen_random_uuid(),
@@ -463,8 +494,11 @@ begin
   end loop;
 end $$;
 
--- Platform admin: full client access except the immutable ledger and
--- credential hashes, which stay server-only even for admin UI.
+-- Platform admin: full client access EXCEPT append-only/derived/server-owned
+-- tables, which are read-only (or queue-retry only) even for admin UI:
+-- audit/history/logs/consents/customer memberships (balances are RPC-only)
+-- and message_queue (no insert/delete; update = retry/requeue). The
+-- immutable ledger and credential hashes stay server-only too.
 do $$
 declare t text;
 begin
@@ -472,10 +506,9 @@ begin
     'profiles','user_roles','businesses','business_memberships',
     'business_settings','business_hours','menu_categories','menu_items',
     'featured_items','business_offers','customers',
-    'customer_business_memberships','loyalty_programs','loyalty_rewards',
-    'stamp_requests','reward_redemptions','customer_consents',
-    'subscription_plans','business_subscriptions','business_status_history',
-    'platform_audit_logs','message_queue','message_logs'
+    'loyalty_programs','loyalty_rewards',
+    'stamp_requests','reward_redemptions',
+    'subscription_plans','business_subscriptions'
   ] loop
     execute format(
       'create policy %I on public.%I for all to authenticated
@@ -486,6 +519,29 @@ begin
 end $$;
 create policy loyalty_transactions_admin_read on public.loyalty_transactions
   for select to authenticated using (public.is_platform_admin());
+
+-- Admin read-only on append-only / derived / consent records.
+do $$
+declare t text;
+begin
+  foreach t in array array[
+    'platform_audit_logs','business_status_history','message_logs',
+    'customer_consents','customer_business_memberships'
+  ] loop
+    execute format(
+      'create policy %I on public.%I for select to authenticated
+       using (public.is_platform_admin())',
+      t || '_admin_read', t);
+  end loop;
+end $$;
+-- Message queue: admin may read and update (retry/requeue a stuck message)
+-- but never insert (enqueue is server/trigger only) or delete (audit trail).
+create policy message_queue_admin_read on public.message_queue
+  for select to authenticated using (public.is_platform_admin());
+create policy message_queue_admin_update on public.message_queue
+  for update to authenticated
+  using (public.is_platform_admin())
+  with check (public.is_platform_admin());
 
 -- Profiles: own row only. Role escalation impossible: user_roles has no
 -- self-write policy (admin/server only).
@@ -541,7 +597,13 @@ create policy menu_categories_public_read on public.menu_categories
   using (is_active and deleted_at is null and public.is_active_business(business_id));
 create policy menu_items_public_read on public.menu_items
   for select to anon, authenticated
-  using (deleted_at is null and public.is_active_business(business_id));
+  using (deleted_at is null and public.is_active_business(business_id)
+         and (category_id is null or exists (
+           select 1 from public.menu_categories mc
+           where mc.id = menu_items.category_id
+             and mc.business_id = menu_items.business_id
+             and mc.is_active and mc.deleted_at is null
+         )));
 create policy featured_items_public_read on public.featured_items
   for select to anon, authenticated
   using (starts_at <= now() and (ends_at is null or ends_at > now())
@@ -556,7 +618,13 @@ create policy loyalty_programs_public_read on public.loyalty_programs
   using (is_active and public.is_active_business(business_id));
 create policy loyalty_rewards_public_read on public.loyalty_rewards
   for select to anon, authenticated
-  using (is_active and deleted_at is null and public.is_active_business(business_id));
+  using (is_active and deleted_at is null and public.is_active_business(business_id)
+         and exists (
+           select 1 from public.loyalty_programs lp
+           where lp.id = loyalty_rewards.program_id
+             and lp.business_id = loyalty_rewards.business_id
+             and lp.is_active
+         ));
 create policy subscription_plans_public_read on public.subscription_plans
   for select to anon, authenticated using (is_active);
 
@@ -591,3 +659,21 @@ create policy customers_member_read on public.customers
 -- counter_credentials, message_queue/message_logs writes, user_roles writes,
 -- loyalty_transactions writes, customer writes. Server actions / workers
 -- using the service role handle these after their own authorization checks.
+
+-- ---------------------------------------------------------- helper grants
+-- RLS policy expressions evaluate with the QUERYING role's privileges, so
+-- helpers used in policies must stay executable by those roles:
+--   is_active_business  -> anon + authenticated (public-read policies)
+--   is_platform_admin / is_business_member -> authenticated only (no anon
+--     policy uses them). They only answer about the caller's own uid.
+-- PUBLIC execute (the Postgres default for functions) is revoked so no
+-- other role inherits access implicitly.
+revoke all on function public.is_active_business(uuid) from public;
+grant execute on function public.is_active_business(uuid)
+  to anon, authenticated, service_role;
+revoke all on function public.is_platform_admin() from public, anon;
+grant execute on function public.is_platform_admin()
+  to authenticated, service_role;
+revoke all on function public.is_business_member(uuid) from public, anon;
+grant execute on function public.is_business_member(uuid)
+  to authenticated, service_role;

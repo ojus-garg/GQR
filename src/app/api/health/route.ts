@@ -9,7 +9,8 @@ export const dynamic = "force-dynamic";
 /**
  * Health probe for uptime monitors. Reports configuration presence and a
  * database ping only — never secret values, counts of user data, or
- * internal error text. 200 = app up and DB reachable; 503 = degraded.
+ * internal error text. 503 = core config missing or DB unreachable;
+ * 200 with degraded=true = WhatsApp/OTP not configured yet.
  */
 export async function GET() {
   const checks = {
@@ -17,6 +18,7 @@ export async function GET() {
     service_role_configured: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
     jwt_secret_configured: Boolean(process.env.SUPABASE_JWT_SECRET),
     whatsapp_configured: whatsappProvider().isConfigured(),
+    otp_hash_configured: Boolean(process.env.OTP_HASH_SECRET?.trim()),
     database: "not_checked" as "ok" | "error" | "not_checked",
   };
 
@@ -30,9 +32,16 @@ export async function GET() {
     if (error) log.error("health.database_error", { code: error.code });
   }
 
-  const ok = checks.supabase_configured && checks.database !== "error";
+  // Core config missing / DB down = 503. WhatsApp/OTP optional: degraded
+  // flag only, still 200 (menu/loyalty work without messaging).
+  const ok =
+    checks.supabase_configured &&
+    checks.service_role_configured &&
+    checks.jwt_secret_configured &&
+    checks.database === "ok";
+  const degraded = !checks.whatsapp_configured || !checks.otp_hash_configured;
   return NextResponse.json(
-    { ok, checks, ts: new Date().toISOString() },
+    { ok, degraded, checks, ts: new Date().toISOString() },
     { status: ok ? 200 : 503, headers: { "Cache-Control": "no-store" } },
   );
 }

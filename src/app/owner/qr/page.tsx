@@ -7,7 +7,7 @@ import { isSupabaseConfigured } from "@/lib/env";
 import { getMyBusinesses } from "@/lib/owner";
 import { shopUrl } from "@/lib/site-url";
 
-/** Printable counter standee for the owner's shop QR (Stage 6). */
+/** Printable counter standee for the owner's shop QR. */
 export default async function OwnerQrPage({
   searchParams,
 }: {
@@ -56,7 +56,8 @@ export default async function OwnerQrPage({
         )}
         <h2 className="text-3xl font-bold tracking-tight">{business.name}</h2>
         <p className="mt-1 text-neutral-600">
-          Scan for menu, offers &amp; loyalty stamps
+          Scan for {business.category === "food_drink" ? "menu" : "services"},
+          offers &amp; loyalty stamps
         </p>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img

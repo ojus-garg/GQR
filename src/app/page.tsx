@@ -28,7 +28,7 @@ export default function Home() {
           Owner log in
         </Link>
         <span className="rounded-full border border-neutral-300 px-4 py-1.5 text-sm text-neutral-600">
-          In development — Stage 2 onboarding
+          All stages built — pre-launch, not live yet
         </span>
       </div>
     </main>

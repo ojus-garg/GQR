@@ -69,6 +69,18 @@ export default async function AdminBusinessPage({
       supabase.from("customer_business_memberships").select("id", { count: "exact", head: true }).eq("business_id", id),
     ]);
   const activeSub = subs?.find((s) => s.status === "active");
+  // Owner/member contact: admin RLS can read memberships + profiles
+  // (name/phone only — profile has no email; that lives in Auth).
+  const { data: memberRows } = await supabase
+    .from("business_memberships")
+    .select("user_id, role")
+    .eq("business_id", id);
+  const memberIds = (memberRows ?? []).map((m) => m.user_id);
+  const { data: profileRows } = memberIds.length
+    ? await supabase.from("profiles")
+        .select("id, full_name, phone_e164").in("id", memberIds)
+    : { data: [] };
+  const profileById = new Map((profileRows ?? []).map((p) => [p.id, p]));
   const social = (b.social_links ?? {}) as Record<string, string>;
 
   return (
@@ -118,6 +130,34 @@ export default async function AdminBusinessPage({
               </button>
             ))}
           </form>
+        </section>
+
+        <section className="rounded-2xl border border-neutral-200 bg-white p-5">
+          <h2 className="mb-3 font-bold">Owner &amp; members</h2>
+          {memberRows?.length ? (
+            <ul className="space-y-1.5 text-sm text-neutral-700">
+              {memberRows.map((m) => {
+                const profile = profileById.get(m.user_id);
+                return (
+                  <li key={m.user_id} className="flex flex-wrap justify-between gap-2">
+                    <span>
+                      <strong className="capitalize">{m.role}</strong> ·{" "}
+                      {profile?.full_name || "Name not set"}
+                    </span>
+                    <span className="text-neutral-500">
+                      {profile?.phone_e164 || "No phone on profile"}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="text-sm text-neutral-500">No members found.</p>
+          )}
+          <p className="mt-3 text-xs text-neutral-500">
+            Login email is not stored on the profile — check Supabase Auth if
+            you need it.
+          </p>
         </section>
 
         <section className="rounded-2xl border border-neutral-200 bg-white p-5">

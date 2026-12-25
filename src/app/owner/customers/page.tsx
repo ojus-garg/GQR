@@ -80,8 +80,11 @@ export default async function OwnerCustomersPage({
   const threshold = settings?.inactivity_threshold_days
     ?? (business.category === "food_drink" ? 30 : 60);
   const inactiveBefore = Date.now() - threshold * 86_400_000;
+  // Inactive = visited before, but not in the threshold window.
+  // Never-visited customers are not win-back targets.
   const isInactive = (m: Member) =>
-    !m.last_visit_at || Date.parse(m.last_visit_at) < inactiveBefore;
+    Boolean(m.last_visit_at) && Date.parse(m.last_visit_at!) < inactiveBefore;
+  const listCapped = (memberData ?? []).length >= 500;
   let members = (memberData ?? []) as unknown as Member[];
   if (params.q) {
     const q = params.q.toLowerCase();
@@ -175,7 +178,7 @@ export default async function OwnerCustomersPage({
             <h2 className="font-bold">
               Customers ({members.length})
               <span className="ml-2 text-sm font-normal text-neutral-500">
-                inactive = no visit in {threshold} days
+                inactive = visited before, no visit in {threshold} days
               </span>
             </h2>
             <form method="get" className="flex flex-wrap gap-2">
@@ -195,10 +198,17 @@ export default async function OwnerCustomersPage({
               WhatsApp win-back to inactive customers
             </button>
             <span className="text-xs text-neutral-500">
-              Only customers who opted in to offers from your shop. Max once
-              per customer per week.
+              Goes to customers who visited before but have not visited in{" "}
+              {threshold} days, opted in to offers from your shop only, max
+              200 customers per run, max once per customer per week.
             </span>
           </form>
+          {listCapped && (
+            <p className="mb-3 text-xs text-neutral-500">
+              Showing the 500 most recent customers — this list is capped, and
+              search/filter above only look within these 500.
+            </p>
+          )}
           {members.length === 0 ? (
             <p className="text-sm text-neutral-500">
               No customers yet. Add one above — stamps and rewards will show here.

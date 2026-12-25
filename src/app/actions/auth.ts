@@ -3,11 +3,26 @@
 import { redirect } from "next/navigation";
 import { isSupabaseConfigured } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
+import { z } from "zod";
+import { log } from "@/lib/log";
+import { getSiteUrl } from "@/lib/site-url";
 import { credentialsSchema } from "@/lib/validation";
 
+/** Internal-path whitelist: no protocol-relative, backslash, control-char
+ *  or encoded-separator tricks (open-redirect hardening). */
+const NEXT_PREFIXES = ["/owner", "/admin", "/counter", "/my-cards", "/shop", "/login", "/signup"];
 function safeNext(raw: FormDataEntryValue | null) {
-  const next = typeof raw === "string" ? raw : "";
-  return next.startsWith("/") && !next.startsWith("//") ? next : "/owner";
+  const next = typeof raw === "string" ? raw.trim() : "";
+  if (
+    !next.startsWith("/") || next.startsWith("//") ||
+    /[\\\u0000-\u001f\u007f\s]/.test(next) ||
+    /%(?:2f|5c)/i.test(next)
+  ) return "/owner";
+  const path = next.split(/[?#]/)[0];
+  const allowed = path === "/" || NEXT_PREFIXES.some(
+    (p) => path === p || path.startsWith(`${p}/`),
+  );
+  return allowed ? next : "/owner";
 }
 
 export async function login(formData: FormData) {
@@ -50,4 +65,34 @@ export async function logout() {
     await supabase.auth.signOut();
   }
   redirect("/login");
+}
+
+/** Forgot password: always the same notice (no account enumeration). */
+export async function requestPasswordReset(formData: FormData) {
+  if (!isSupabaseConfigured()) redirect("/forgot-password?error=setup");
+  const email = z.string().trim().email().safeParse(formData.get("email"));
+  if (!email.success) redirect("/forgot-password?error=invalid-email");
+  const supabase = await createClient();
+  const { error } = await supabase.auth.resetPasswordForEmail(email.data, {
+    redirectTo: `${await getSiteUrl()}/reset-password`,
+  });
+  if (error) log.warn("auth.password_reset_failed", { code: error.code ?? null });
+  redirect("/forgot-password?notice=sent");
+}
+
+/** Set a new password from the recovery-link session (/reset-password). */
+export async function updatePassword(formData: FormData) {
+  if (!isSupabaseConfigured()) redirect("/reset-password?error=setup");
+  const password = String(formData.get("password") ?? "");
+  const confirm = String(formData.get("confirm") ?? formData.get("confirm_password") ?? "");
+  if (password.length < 8)
+    redirect(`/reset-password?error=${encodeURIComponent("Password must be at least 8 characters")}`);
+  if (password !== confirm)
+    redirect(`/reset-password?error=${encodeURIComponent("Passwords do not match")}`);
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/forgot-password?error=link-expired");
+  const { error } = await supabase.auth.updateUser({ password });
+  if (error) redirect(`/reset-password?error=${encodeURIComponent(error.message)}`);
+  redirect("/login?notice=password-updated");
 }

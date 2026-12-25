@@ -86,11 +86,17 @@ export default async function AdminMessagesPage() {
           ))}
         </section>
         <p className="text-sm text-neutral-600">
-          Estimated messaging cost so far:{" "}
+          Estimated messaging cost:{" "}
           <strong>₹{(estPaise / 100).toFixed(2)}</strong> (estimate only —
-          auth/utility ₹{(RATE_PAISE.authentication / 100).toFixed(2)}/msg,
-          marketing ₹{(RATE_PAISE.marketing / 100).toFixed(2)}/msg from env
-          rates; actuals come from the provider invoice).
+          authentication ₹{(RATE_PAISE.authentication / 100).toFixed(2)}/msg,
+          utility ₹{(RATE_PAISE.utility / 100).toFixed(2)}/msg, marketing
+          ₹{(RATE_PAISE.marketing / 100).toFixed(2)}/msg from env rates;
+          actuals come from the provider invoice). Queue figures below cover
+          only the latest 5,000 queued messages
+          {rows.length >= 5000
+            ? " — that cap is hit, so older messages are not counted here"
+            : ""}
+          ; the OTP count is all-time, and per-shop costs exclude OTPs.
         </p>
 
         <section className="rounded-2xl border border-neutral-200 bg-white p-5">

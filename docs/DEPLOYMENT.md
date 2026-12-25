@@ -19,7 +19,9 @@ checklist at the bottom tracks exactly what remains.
 4. Run `supabase/tests/isolation.sql` (staging first — see §6).
 5. Auth settings: enable email confirmations; set Site URL to the
    production domain; add redirect URLs `https://<domain>/**` and
-   `http://localhost:3000/**` (dev only). Disable public signups only
+   `http://localhost:3000/**` (dev only) — password-reset emails
+   (`/forgot-password` → `/reset-password`) depend on these. Disable
+   public signups only
    if onboarding goes invite-only later — owners self-register by design.
 6. First admin: sign up in the app, then in SQL editor insert your auth
    user id into `public.user_roles` as `platform_admin`. No UI exists,
@@ -53,11 +55,15 @@ dev. Server-only secrets must never get a `NEXT_PUBLIC_` prefix.
 3. Custom domain → set `NEXT_PUBLIC_SITE_URL=https://<domain>` →
    redeploy → only then print QR standees.
 4. Cron: queue processor + stale-request expiry every minute.
-   - Vercel Cron (Pro plan for per-minute): `vercel.json` →
-     `{"crons":[{"path":"/api/whatsapp/process","schedule":"* * * * *"}]}`
-     (GET + `Authorization: Bearer $CRON_SECRET`; endpoint accepts it).
+   - `vercel.json` is committed in the repo root with a per-minute cron
+     for `/api/whatsapp/process` (GET + `Authorization: Bearer
+     $CRON_SECRET`; endpoint accepts it). **Per-minute cron needs a
+     Vercel Pro plan** — on Hobby the schedule will not run every minute
+     (daily-only), so queued messages would sit unsent. Set `CRON_SECRET`
+     to the same value as `GQR_CRON_SECRET`.
    - Or external scheduler / Supabase pg_cron + pg_net POSTing with
-     header `x-gqr-cron-secret`. Hobby plan cron is daily-only — not enough.
+     header `x-gqr-cron-secret`, and remove/ignore the `vercel.json`
+     cron. Either way, verify the queue actually drains after deploy.
 5. MSG91 webhook → `https://<domain>/api/whatsapp/webhook` with
    `x-gqr-webhook-secret` header (see `docs/WHATSAPP.md`).
 

@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { publicEnv } from "@/lib/env";
+import { supabaseCookieOptions } from "./cookies";
 
 /**
  * Server Supabase client bound to the request's auth cookies.
@@ -15,6 +16,7 @@ export async function createClient() {
     env.NEXT_PUBLIC_SUPABASE_URL,
     env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
     {
+      cookieOptions: supabaseCookieOptions(),
       cookies: {
         getAll: () => cookieStore.getAll(),
         setAll: (cookiesToSet) => {

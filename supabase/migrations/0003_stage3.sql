@@ -33,11 +33,23 @@ begin
 exception when others then
   return null;
 end $$;
+-- Used only inside authenticated storage policies (RLS evaluates as the
+-- querying role, hence the authenticated grant); never anon/public.
+revoke all on function public.storage_business_id(text) from public, anon;
+grant execute on function public.storage_business_id(text)
+  to authenticated, service_role;
 
+-- NO select policy on storage.objects: the bucket is public, so files are
+-- served via the public URL without RLS; a select policy would additionally
+-- let anon LIST/enumerate every shop's objects through the API.
 drop policy if exists business_assets_public_read on storage.objects;
-create policy business_assets_public_read on storage.objects
-  for select to anon, authenticated
-  using (bucket_id = 'business-assets');
+
+-- Platform admin: full access to the bucket (support/cleanup).
+drop policy if exists business_assets_admin_all on storage.objects;
+create policy business_assets_admin_all on storage.objects
+  for all to authenticated
+  using (bucket_id = 'business-assets' and public.is_platform_admin())
+  with check (bucket_id = 'business-assets' and public.is_platform_admin());
 
 drop policy if exists business_assets_member_insert on storage.objects;
 create policy business_assets_member_insert on storage.objects
@@ -104,6 +116,14 @@ create trigger menu_items_guard_refs
 create or replace function public.guard_featured_item_refs()
 returns trigger language plpgsql set search_path = public as $$
 begin
+  -- Only validate when the reference is set/changed. Validating on every
+  -- update made a featured row un-clearable once its item was soft-deleted
+  -- (clear_featured_item only sets ends_at and must always succeed).
+  if tg_op = 'UPDATE'
+     and new.menu_item_id is not distinct from old.menu_item_id
+     and new.business_id is not distinct from old.business_id then
+    return new;
+  end if;
   if not exists (
     select 1 from public.menu_items
     where id = new.menu_item_id and business_id = new.business_id
@@ -127,8 +147,11 @@ create or replace function public.set_featured_item(
 ) returns uuid language plpgsql security definer set search_path = public as $$
 declare v_id uuid;
 begin
-  if not public.is_business_member(p_business_id)
-     and not public.is_platform_admin() then
+  if p_business_id is null or p_menu_item_id is null then
+    raise exception 'business id and menu item id are required';
+  end if;
+  if public.is_business_member(p_business_id) is not true
+     and public.is_platform_admin() is not true then
     raise exception 'not a member of this business';
   end if;
   if not exists (
@@ -148,8 +171,9 @@ end $$;
 create or replace function public.clear_featured_item(p_business_id uuid)
 returns void language plpgsql security definer set search_path = public as $$
 begin
-  if not public.is_business_member(p_business_id)
-     and not public.is_platform_admin() then
+  if p_business_id is null then raise exception 'business id is required'; end if;
+  if public.is_business_member(p_business_id) is not true
+     and public.is_platform_admin() is not true then
     raise exception 'not a member of this business';
   end if;
   update public.featured_items set ends_at = now()

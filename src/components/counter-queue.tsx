@@ -44,6 +44,23 @@ function toItem(kind: QueueItem["kind"], row: Row): QueueItem {
   };
 }
 
+/** Auth-shaped failures mean the scoped session is dead, not a glitch. */
+function isAuthError(error: { code?: string; message?: string } | null) {
+  if (!error) return false;
+  const text = `${error.code ?? ""} ${error.message ?? ""}`.toLowerCase();
+  return (
+    text.includes("401") ||
+    text.includes("pgrst301") ||
+    text.includes("jwt") ||
+    text.includes("unauthorized") ||
+    text.includes("not authorised") ||
+    text.includes("not authorized") ||
+    text.includes("counter session") ||
+    text.includes("session expired") ||
+    text.includes("permission denied")
+  );
+}
+
 const STAMP_SELECT =
   "id, requested_at, expires_at, customers(name, phone_e164)";
 const REDEMPTION_SELECT =
@@ -66,6 +83,8 @@ export function CounterQueue({
 }) {
   const [items, setItems] = useState<QueueItem[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [sessionExpired, setSessionExpired] = useState(false);
   const [connected, setConnected] = useState(false);
   const [online, setOnline] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -105,7 +124,7 @@ export function CounterQueue({
   }, []);
 
   const load = useCallback(async () => {
-    const [stamps, redemptions] = await Promise.all([
+    const result = await Promise.all([
       supabase
         .from("stamp_requests")
         .select(STAMP_SELECT)
@@ -120,14 +139,26 @@ export function CounterQueue({
         .eq("status", "pending")
         .gt("expires_at", new Date().toISOString())
         .order("requested_at"),
-    ]);
-    if (stamps.error || redemptions.error) {
-      setError(
-        "Could not load the queue. Your counter session may have been " +
-          "revoked (PIN changed) — log out and log in again.",
-      );
+    ]).catch(() => null);
+    if (!result) {
+      setLoadFailed(true);
+      setLoaded(true);
+      setError("Could not load the queue — check the connection and retry.");
       return;
     }
+    const [stamps, redemptions] = result;
+    if (stamps.error || redemptions.error) {
+      setLoadFailed(true);
+      setLoaded(true);
+      if (isAuthError(stamps.error) || isAuthError(redemptions.error)) {
+        setSessionExpired(true);
+        setError(null);
+      } else {
+        setError("Could not load the queue — check the connection and retry.");
+      }
+      return;
+    }
+    setLoadFailed(false);
     const next = [
       ...((stamps.data ?? []) as unknown as Row[]).map((r) => toItem("stamp", r)),
       ...((redemptions.data ?? []) as unknown as Row[]).map((r) =>
@@ -288,22 +319,34 @@ export function CounterQueue({
           ? "approve_redemption"
           : "reject_redemption";
     const arg = item.kind === "stamp" ? "p_request_id" : "p_redemption_id";
-    const { error: rpcError } = await supabase.rpc(fn, { [arg]: item.id });
+    const { data, error: rpcError } = await supabase.rpc(fn, { [arg]: item.id });
     setBusy((prev) => {
       const next = new Set(prev);
       next.delete(item.id);
       return next;
     });
     if (rpcError) {
-      setError(rpcError.message);
-      load();
+      if (isAuthError(rpcError)) {
+        setSessionExpired(true);
+        setError(null);
+      } else {
+        setError(rpcError.message);
+        load();
+      }
       return;
     }
     knownRef.current.delete(item.id);
     setItems((prev) => prev.filter((i) => i.id !== item.id));
-    setError(null);
+    // approve_* return 'expired' instead of raising so the expiry commits.
+    setError(
+      data === "expired"
+        ? "That request had already expired — ask the customer to request again."
+        : null,
+    );
   }
 
+  const clockExpired = sessionExpiresAt * 1000 <= now;
+  const showSessionExpired = sessionExpired || clockExpired;
   const sessionLeftHrs = Math.max(
     0,
     Math.round((sessionExpiresAt * 1000 - now) / 3_600_000),
@@ -344,6 +387,34 @@ export function CounterQueue({
           {error}
         </div>
       )}
+      {showSessionExpired && (
+        <div className="mb-4 rounded-2xl border border-red-300 bg-red-50 px-4 py-5 text-center">
+          <p className="text-lg font-bold text-red-800">
+            Counter session expired
+          </p>
+          <p className="mt-1 text-sm text-red-700">
+            This device can no longer approve requests (session timed out or
+            the PIN was changed/disabled). Log in again with the counter PIN.
+          </p>
+          <form action={counterLogout} className="mt-4">
+            <button
+              type="submit"
+              className="rounded-xl bg-red-700 px-5 py-3 font-semibold text-white"
+            >
+              Log out and log in again
+            </button>
+          </form>
+        </div>
+      )}
+      {loadFailed && !showSessionExpired && (
+        <button
+          type="button"
+          onClick={() => load()}
+          className="mb-4 w-full rounded-xl border-2 border-neutral-900 bg-white px-4 py-3 font-semibold"
+        >
+          Retry loading queue
+        </button>
+      )}
 
       {!soundOn && (
         <button
@@ -357,11 +428,23 @@ export function CounterQueue({
 
       {!loaded ? (
         <p className="py-16 text-center text-neutral-500">Loading queue…</p>
+      ) : loadFailed && items.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-red-300 bg-white px-4 py-16 text-center">
+          <p className="text-lg font-semibold">Queue could not load</p>
+          <p className="mt-1 text-sm text-neutral-500">
+            {showSessionExpired
+              ? "Log in again above to see pending requests."
+              : "Use the retry button above. Do not approve requests from memory meanwhile."}
+          </p>
+        </div>
       ) : items.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-neutral-300 bg-white px-4 py-16 text-center">
           <p className="text-lg font-semibold">No pending requests</p>
           <p className="mt-1 text-sm text-neutral-500">
-            New stamp and reward requests appear here automatically with a sound.
+            New stamp and reward requests appear here automatically
+            {soundOn
+              ? " with a sound alert."
+              : ". Sound alerts are off — tap the button above to enable them."}
           </p>
         </div>
       ) : (

@@ -1,4 +1,14 @@
 -- Stage 7: WhatsApp OTP + message queue processing.
+--
+-- APP-BATCH CONTRACT (service-role only, use these instead of direct
+-- otp_challenges reads/writes so limits/attempts are atomic):
+--   otp_claim_attempt(p_challenge_id uuid, p_max int) -> boolean
+--     Atomically increments attempts iff attempts < p_max and the challenge
+--     is unconsumed/unexpired; true = this attempt may proceed to compare.
+--   otp_create_challenge(p_phone text, p_ip text, p_code_hash text) -> uuid
+--     Enforces 30s cooldown, 5/phone/hour, 20/IP/hour under advisory locks;
+--     raises 'otp_cooldown: ...' / 'otp_rate_limited: ...' when blocked.
+--     p_ip may be null (IP limit then skipped). Returns challenge id.
 -- OTP challenges and queue writes are trusted-server only (service role).
 -- Utility notifications are enqueued by a ledger trigger so approvals from
 -- owner, counter, or admin all notify exactly once (dedupe_key).
@@ -19,9 +29,83 @@ create index otp_challenges_phone_idx
 create index otp_challenges_ip_idx
   on public.otp_challenges (ip_address, created_at desc)
   where ip_address is not null;
+create index otp_challenges_expiry_idx
+  on public.otp_challenges (expires_at) where consumed_at is null;
 alter table public.otp_challenges enable row level security;
 -- No client policies at all: deny-all for anon/authenticated. Only the
 -- service role (which bypasses RLS) reads/writes challenges.
+
+-- Atomic attempt claim: one UPDATE, so concurrent verify calls can never
+-- both pass the attempt cap (check-then-increment in app code could).
+create or replace function public.otp_claim_attempt(
+  p_challenge_id uuid, p_max int
+) returns boolean
+language plpgsql security definer set search_path = public as $$
+declare v_id uuid;
+begin
+  if p_challenge_id is null then raise exception 'challenge id is required'; end if;
+  if p_max is null or p_max < 1 then raise exception 'max attempts must be >= 1'; end if;
+  update public.otp_challenges
+  set attempts = attempts + 1
+  where id = p_challenge_id
+    and attempts < p_max
+    and consumed_at is null
+    and expires_at > now()
+  returning id into v_id;
+  return v_id is not null;
+end $$;
+revoke all on function public.otp_claim_attempt(uuid, int)
+  from public, anon, authenticated;
+grant execute on function public.otp_claim_attempt(uuid, int) to service_role;
+
+-- Atomic challenge creation with rate limits. Advisory xact locks keyed by
+-- phone (then IP, consistent order) serialise concurrent sends so the
+-- count checks below cannot be raced.
+create or replace function public.otp_create_challenge(
+  p_phone text, p_ip text, p_code_hash text
+) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare
+  v_phone text := trim(coalesce(p_phone, ''));
+  v_ip text := nullif(trim(coalesce(p_ip, '')), '');
+  v_id uuid; v_last timestamptz; v_count int;
+begin
+  if v_phone !~ '^\+[1-9][0-9]{7,14}$' then
+    raise exception 'phone must be E.164';
+  end if;
+  if coalesce(trim(p_code_hash), '') = '' then
+    raise exception 'code hash is required';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('otp:phone:' || v_phone, 0));
+  if v_ip is not null then
+    perform pg_advisory_xact_lock(hashtextextended('otp:ip:' || v_ip, 0));
+  end if;
+  select max(created_at) into v_last from public.otp_challenges
+  where phone_e164 = v_phone;
+  if v_last is not null and v_last + interval '30 seconds' > now() then
+    raise exception 'otp_cooldown: wait 30 seconds before requesting another code';
+  end if;
+  select count(*) into v_count from public.otp_challenges
+  where phone_e164 = v_phone and created_at > now() - interval '1 hour';
+  if v_count >= 5 then
+    raise exception 'otp_rate_limited: too many codes for this phone; try again in an hour';
+  end if;
+  if v_ip is not null then
+    select count(*) into v_count from public.otp_challenges
+    where ip_address = v_ip and created_at > now() - interval '1 hour';
+    if v_count >= 20 then
+      raise exception 'otp_rate_limited: too many codes from this network; try again in an hour';
+    end if;
+  end if;
+  insert into public.otp_challenges (phone_e164, code_hash, ip_address)
+  values (v_phone, p_code_hash, v_ip)
+  returning id into v_id;
+  return v_id;
+end $$;
+revoke all on function public.otp_create_challenge(text, text, text)
+  from public, anon, authenticated;
+grant execute on function public.otp_create_challenge(text, text, text)
+  to service_role;
 
 alter table public.message_queue
   add column if not exists dedupe_key text,
@@ -47,9 +131,13 @@ create policy whatsapp_webhooks_admin_read on public.whatsapp_webhooks
 create or replace view public.messaging_usage
 with (security_invoker = true) as
 select business_id, category, status, count(*)::bigint as messages,
-       date_trunc('day', created_at) as day
+       -- Day boundary is the shops' day (Asia/Kolkata), not UTC/server tz.
+       date_trunc('day', created_at at time zone 'Asia/Kolkata') as day
 from public.message_queue
-group by business_id, category, status, date_trunc('day', created_at);
+group by business_id, category, status,
+         date_trunc('day', created_at at time zone 'Asia/Kolkata');
+revoke all on public.messaging_usage from public, anon;
+grant select on public.messaging_usage to authenticated, service_role;
 
 -- Claim due messages atomically (auth > utility > marketing via priority).
 -- Service-role only; SKIP LOCKED makes concurrent processors safe. Rows
@@ -74,6 +162,7 @@ begin
   returning q.*;
 end $$;
 revoke all on function public.claim_due_messages(int) from public, anon, authenticated;
+grant execute on function public.claim_due_messages(int) to service_role;
 
 -- Utility notifications from the immutable ledger. Template keys here are
 -- canonical GQR keys; the app maps them to provider template names via env.

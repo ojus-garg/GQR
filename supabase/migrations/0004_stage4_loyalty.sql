@@ -33,9 +33,10 @@ $$;
 -- session scoped to exactly this business.
 create or replace function public.can_decide_loyalty(p_business_id uuid)
 returns boolean language sql stable security definer set search_path = public as $$
-  select public.is_platform_admin()
-      or public.is_business_member(p_business_id)
-      or public.jwt_claim('gqr_counter_business_id') = p_business_id::text;
+  select coalesce(public.is_platform_admin(), false)
+      or coalesce(public.is_business_member(p_business_id), false)
+      or coalesce(public.jwt_claim('gqr_counter_business_id')
+                  = p_business_id::text, false);
 $$;
 
 -- Who may create a request for a customer: admin, member (manual/counter
@@ -43,9 +44,10 @@ $$;
 create or replace function public.can_request_for_customer(
   p_business_id uuid, p_customer_id uuid
 ) returns boolean language sql stable security definer set search_path = public as $$
-  select public.is_service_role()
-      or public.can_decide_loyalty(p_business_id)
-      or public.jwt_claim('gqr_customer_id') = p_customer_id::text;
+  select coalesce(public.is_service_role(), false)
+      or coalesce(public.can_decide_loyalty(p_business_id), false)
+      or coalesce(public.jwt_claim('gqr_customer_id')
+                  = p_customer_id::text, false);
 $$;
 
 -- ------------------------------------------------- integrity: reward/program
@@ -90,7 +92,7 @@ create or replace function public.loyalty_balance(
   p_business_id uuid, p_customer_id uuid
 ) returns int language plpgsql stable security definer set search_path = public as $$
 begin
-  if not public.can_request_for_customer(p_business_id, p_customer_id) then
+  if public.can_request_for_customer(p_business_id, p_customer_id) is not true then
     raise exception 'not authorized' using errcode = '42501';
   end if;
   return (select coalesce(sum(quantity), 0)::int
@@ -116,30 +118,50 @@ left join (
   select business_id, customer_id, sum(quantity) as ledger_balance
   from public.loyalty_transactions group by business_id, customer_id
 ) tx on tx.business_id = cbm.business_id and tx.customer_id = cbm.customer_id;
-grant select on public.customer_loyalty_balances to authenticated;
+revoke all on public.customer_loyalty_balances from public, anon;
+grant select on public.customer_loyalty_balances
+  to authenticated, service_role;
 
 -- ------------------------------------------------------- customer identity
 -- Get-or-create the platform customer by phone and join them to the
 -- business (separate balance per business). Caller: member/admin adding a
 -- customer manually, or trusted server after OTP verification (Stage 6).
--- Never overwrites an existing name with a blank/different one silently:
--- name is only filled when currently null.
+-- Deliberately NOT can_decide_loyalty(): counter sessions (0005) may decide
+-- requests but must never create/claim customer identities.
+-- Name is set ONLY when the customer row is newly created; an existing
+-- customer's name is never touched here (no name-poisoning by any shop).
 create or replace function public.get_or_create_customer(
   p_business_id uuid, p_phone_e164 text, p_name text default null
 ) returns uuid language plpgsql security definer set search_path = public as $$
 declare v_customer_id uuid;
 begin
-  if not (public.is_service_role() or public.can_decide_loyalty(p_business_id)) then
+  if p_business_id is null then raise exception 'business id is required'; end if;
+  if coalesce(trim(p_phone_e164), '') = '' then
+    raise exception 'phone is required';
+  end if;
+  if public.is_service_role() is not true
+     and public.is_platform_admin() is not true
+     and public.is_business_member(p_business_id) is not true then
     raise exception 'not authorized for this business' using errcode = '42501';
   end if;
-  if p_phone_e164 !~ '^\+[1-9][0-9]{7,14}$' then
+  if trim(p_phone_e164) !~ '^\+[1-9][0-9]{7,14}$' then
     raise exception 'phone must be E.164';
   end if;
+  if char_length(trim(coalesce(p_name, ''))) > 80 then
+    raise exception 'name must be at most 80 characters';
+  end if;
+  if not exists (select 1 from public.businesses
+                 where id = p_business_id and deleted_at is null) then
+    raise exception 'business not found';
+  end if;
   insert into public.customers (phone_e164, name)
-  values (p_phone_e164, nullif(trim(coalesce(p_name, '')), ''))
-  on conflict (phone_e164) do update
-    set name = coalesce(public.customers.name, excluded.name)
+  values (trim(p_phone_e164), nullif(trim(coalesce(p_name, '')), ''))
+  on conflict (phone_e164) do nothing
   returning id into v_customer_id;
+  if v_customer_id is null then
+    select id into v_customer_id from public.customers
+    where phone_e164 = trim(p_phone_e164);
+  end if;
   insert into public.customer_business_memberships (business_id, customer_id)
   values (p_business_id, v_customer_id)
   on conflict (business_id, customer_id) do nothing;
@@ -154,10 +176,19 @@ create or replace function public.assert_stamp_eligible(
 ) returns void language plpgsql security definer set search_path = public as $$
 declare
   v_max int; v_gap int; v_today int; v_last timestamptz;
+  v_category public.business_category;
 begin
   select max_stamps_per_day, min_stamp_gap_minutes into v_max, v_gap
   from public.business_settings where business_id = p_business_id;
-  v_max := coalesce(v_max, 2); v_gap := coalesce(v_gap, 60);
+  if v_max is null or v_gap is null then
+    -- Settings row missing: fall back to the category defaults used at
+    -- onboarding (food 2/day + 60min gap; salon 1/day + no gap), not a
+    -- blanket food default that would over-allow salon stamps.
+    select category into v_category from public.businesses
+    where id = p_business_id;
+    v_max := coalesce(v_max, case when v_category = 'salon_beauty' then 1 else 2 end);
+    v_gap := coalesce(v_gap, case when v_category = 'salon_beauty' then 0 else 60 end);
+  end if;
   select count(*), max(created_at) into v_today, v_last
   from public.loyalty_transactions
   where business_id = p_business_id and customer_id = p_customer_id
@@ -182,7 +213,7 @@ end $$;
 create or replace function public.assert_loyalty_open(p_business_id uuid)
 returns void language plpgsql security definer set search_path = public as $$
 begin
-  if not public.is_active_business(p_business_id) then
+  if public.is_active_business(p_business_id) is not true then
     raise exception 'business is not active';
   end if;
   if not coalesce((select loyalty_enabled from public.business_settings
@@ -200,8 +231,12 @@ create or replace function public.request_stamp(
   p_business_id uuid, p_customer_id uuid, p_idempotency_key text
 ) returns uuid language plpgsql security definer set search_path = public as $$
 declare v_id uuid; v_existing public.stamp_requests%rowtype;
+  v_last_rejected timestamptz;
 begin
-  if not public.can_request_for_customer(p_business_id, p_customer_id) then
+  if p_business_id is null or p_customer_id is null then
+    raise exception 'business id and customer id are required';
+  end if;
+  if public.can_request_for_customer(p_business_id, p_customer_id) is not true then
     raise exception 'not authorized' using errcode = '42501';
   end if;
   if coalesce(trim(p_idempotency_key), '') = '' then
@@ -230,34 +265,67 @@ begin
   where business_id = p_business_id and customer_id = p_customer_id
     and status = 'pending';
   if v_id is not null then return v_id; end if;
+  -- Reject cooldown: a just-rejected customer cannot immediately re-request
+  -- (counter said no; spamming the queue must not wear them down).
+  select max(decided_at) into v_last_rejected from public.stamp_requests
+  where business_id = p_business_id and customer_id = p_customer_id
+    and status = 'rejected';
+  if v_last_rejected is not null
+     and v_last_rejected + interval '10 minutes' > now() then
+    raise exception 'stamp request was just rejected; try again after %',
+      to_char((v_last_rejected + interval '10 minutes')
+              at time zone 'Asia/Kolkata', 'HH24:MI');
+  end if;
   perform public.assert_stamp_eligible(p_business_id, p_customer_id);
-  insert into public.stamp_requests
-    (business_id, customer_id, idempotency_key, expires_at)
-  values (p_business_id, p_customer_id, p_idempotency_key,
-          now() + interval '5 minutes')
-  returning id into v_id;
+  begin
+    insert into public.stamp_requests
+      (business_id, customer_id, idempotency_key, expires_at)
+    values (p_business_id, p_customer_id, p_idempotency_key,
+            now() + interval '5 minutes')
+    returning id into v_id;
+  exception when unique_violation then
+    -- Concurrent duplicate (same idempotency key, or the one-pending index):
+    -- return the winner's row instead of erroring the customer.
+    select * into v_existing from public.stamp_requests
+    where idempotency_key = p_idempotency_key;
+    if v_existing.id is not null then
+      if v_existing.business_id <> p_business_id
+         or v_existing.customer_id <> p_customer_id then
+        raise exception 'idempotency key already used for another request';
+      end if;
+      return v_existing.id;
+    end if;
+    select id into v_id from public.stamp_requests
+    where business_id = p_business_id and customer_id = p_customer_id
+      and status = 'pending';
+    if v_id is null then raise; end if;
+  end;
   return v_id;
 end $$;
 
+-- Returns the resulting status ('approved' | 'expired'). Expiry must NOT
+-- raise after the UPDATE: the exception would roll the expiry back and the
+-- request would stay pending forever. Callers must check the return value.
 create or replace function public.approve_stamp(p_request_id uuid)
-returns void language plpgsql security definer set search_path = public as $$
+returns text language plpgsql security definer set search_path = public as $$
 declare v_req public.stamp_requests%rowtype;
 begin
+  if p_request_id is null then raise exception 'request id is required'; end if;
   select * into v_req from public.stamp_requests
   where id = p_request_id for update;
   if v_req.id is null then raise exception 'stamp request not found'; end if;
-  if not public.can_decide_loyalty(v_req.business_id) then
+  if public.can_decide_loyalty(v_req.business_id) is not true then
     raise exception 'not authorized to decide for this business'
       using errcode = '42501';
   end if;
-  if v_req.status = 'approved' then return; end if; -- idempotent replay
+  if v_req.status = 'approved' then return 'approved'; end if; -- replay
   if v_req.status <> 'pending' then
     raise exception 'request already %', v_req.status;
   end if;
   if v_req.expires_at <= now() then
     update public.stamp_requests
     set status = 'expired', decided_at = now() where id = p_request_id;
-    raise exception 'request expired; ask the customer to request again';
+    return 'expired';
   end if;
   perform public.assert_loyalty_open(v_req.business_id);
   perform public.assert_stamp_eligible(v_req.business_id, v_req.customer_id);
@@ -273,16 +341,18 @@ begin
       total_stamps_earned = total_stamps_earned + 1,
       last_visit_at = now()
   where business_id = v_req.business_id and customer_id = v_req.customer_id;
+  return 'approved';
 end $$;
 
 create or replace function public.reject_stamp(p_request_id uuid)
 returns void language plpgsql security definer set search_path = public as $$
 declare v_req public.stamp_requests%rowtype;
 begin
+  if p_request_id is null then raise exception 'request id is required'; end if;
   select * into v_req from public.stamp_requests
   where id = p_request_id for update;
   if v_req.id is null then raise exception 'stamp request not found'; end if;
-  if not public.can_decide_loyalty(v_req.business_id) then
+  if public.can_decide_loyalty(v_req.business_id) is not true then
     raise exception 'not authorized to decide for this business'
       using errcode = '42501';
   end if;
@@ -307,9 +377,13 @@ create or replace function public.request_redemption(
 ) returns uuid language plpgsql security definer set search_path = public as $$
 declare
   v_id uuid; v_existing public.reward_redemptions%rowtype;
+  v_pending public.reward_redemptions%rowtype;
   v_reward public.loyalty_rewards%rowtype; v_balance int;
 begin
-  if not public.can_request_for_customer(p_business_id, p_customer_id) then
+  if p_business_id is null or p_customer_id is null or p_reward_id is null then
+    raise exception 'business id, customer id and reward id are required';
+  end if;
+  if public.can_request_for_customer(p_business_id, p_customer_id) is not true then
     raise exception 'not authorized' using errcode = '42501';
   end if;
   if coalesce(trim(p_idempotency_key), '') = '' then
@@ -326,13 +400,29 @@ begin
     return v_existing.id;
   end if;
   perform public.assert_loyalty_open(p_business_id);
+  insert into public.customer_business_memberships (business_id, customer_id)
+  values (p_business_id, p_customer_id)
+  on conflict (business_id, customer_id) do nothing;
+  -- Expire stale pending first, then: a live pending for the SAME reward is
+  -- returned (idempotent); for a DIFFERENT reward it is a clear error, not
+  -- a silent return of the other reward's redemption.
+  update public.reward_redemptions set status = 'expired', decided_at = now()
+  where business_id = p_business_id and customer_id = p_customer_id
+    and status = 'pending' and expires_at <= now();
+  select * into v_pending from public.reward_redemptions
+  where business_id = p_business_id and customer_id = p_customer_id
+    and status = 'pending';
+  if v_pending.id is not null then
+    if v_pending.reward_id <> p_reward_id then
+      raise exception 'another reward redemption is already pending; '
+        'wait for it to be decided or expire before requesting a different reward';
+    end if;
+    return v_pending.id;
+  end if;
   select * into v_reward from public.loyalty_rewards
   where id = p_reward_id and business_id = p_business_id
     and is_active and deleted_at is null;
   if v_reward.id is null then raise exception 'reward not available'; end if;
-  insert into public.customer_business_memberships (business_id, customer_id)
-  values (p_business_id, p_customer_id)
-  on conflict (business_id, customer_id) do nothing;
   select stamps_balance into v_balance
   from public.customer_business_memberships
   where business_id = p_business_id and customer_id = p_customer_id
@@ -341,47 +431,70 @@ begin
     raise exception 'not enough stamps: % of %', coalesce(v_balance, 0),
       v_reward.stamps_cost;
   end if;
-  update public.reward_redemptions set status = 'expired', decided_at = now()
-  where business_id = p_business_id and customer_id = p_customer_id
-    and status = 'pending' and expires_at <= now();
-  select id into v_id from public.reward_redemptions
-  where business_id = p_business_id and customer_id = p_customer_id
-    and status = 'pending';
-  if v_id is not null then return v_id; end if;
-  insert into public.reward_redemptions
-    (business_id, customer_id, reward_id, idempotency_key, expires_at)
-  values (p_business_id, p_customer_id, p_reward_id, p_idempotency_key,
-          now() + interval '5 minutes')
-  returning id into v_id;
+  begin
+    insert into public.reward_redemptions
+      (business_id, customer_id, reward_id, stamps_cost_snapshot,
+       idempotency_key, expires_at)
+    values (p_business_id, p_customer_id, p_reward_id, v_reward.stamps_cost,
+            p_idempotency_key, now() + interval '5 minutes')
+    returning id into v_id;
+  exception when unique_violation then
+    -- Concurrent duplicate: return the winner if it is the same request;
+    -- a different pending reward is the same clear error as above.
+    select * into v_existing from public.reward_redemptions
+    where idempotency_key = p_idempotency_key;
+    if v_existing.id is not null then
+      if v_existing.business_id <> p_business_id
+         or v_existing.customer_id <> p_customer_id
+         or v_existing.reward_id <> p_reward_id then
+        raise exception 'idempotency key already used for another request';
+      end if;
+      return v_existing.id;
+    end if;
+    select * into v_pending from public.reward_redemptions
+    where business_id = p_business_id and customer_id = p_customer_id
+      and status = 'pending';
+    if v_pending.id is null then raise; end if;
+    if v_pending.reward_id <> p_reward_id then
+      raise exception 'another reward redemption is already pending; '
+        'wait for it to be decided or expire before requesting a different reward';
+    end if;
+    return v_pending.id;
+  end;
   return v_id;
 end $$;
 
+-- Returns the resulting status ('approved' | 'expired'); expiry commits
+-- instead of raising (which would roll the expiry update back). The cost
+-- charged is the snapshot from request time, and a reward deactivated
+-- after the request is still honoured for that pending redemption.
 create or replace function public.approve_redemption(p_redemption_id uuid)
-returns void language plpgsql security definer set search_path = public as $$
+returns text language plpgsql security definer set search_path = public as $$
 declare
   v_red public.reward_redemptions%rowtype;
   v_cost int; v_balance int;
 begin
+  if p_redemption_id is null then raise exception 'redemption id is required'; end if;
   select * into v_red from public.reward_redemptions
   where id = p_redemption_id for update;
   if v_red.id is null then raise exception 'redemption not found'; end if;
-  if not public.can_decide_loyalty(v_red.business_id) then
+  if public.can_decide_loyalty(v_red.business_id) is not true then
     raise exception 'not authorized to decide for this business'
       using errcode = '42501';
   end if;
-  if v_red.status = 'approved' then return; end if; -- no double redeem
+  if v_red.status = 'approved' then return 'approved'; end if; -- no double redeem
   if v_red.status <> 'pending' then
     raise exception 'redemption already %', v_red.status;
   end if;
   if v_red.expires_at <= now() then
     update public.reward_redemptions
     set status = 'expired', decided_at = now() where id = p_redemption_id;
-    raise exception 'redemption expired; ask the customer to request again';
+    return 'expired';
   end if;
   perform public.assert_loyalty_open(v_red.business_id);
-  select stamps_cost into v_cost from public.loyalty_rewards
-  where id = v_red.reward_id and business_id = v_red.business_id
-    and is_active and deleted_at is null;
+  select coalesce(v_red.stamps_cost_snapshot, stamps_cost) into v_cost
+  from public.loyalty_rewards
+  where id = v_red.reward_id and business_id = v_red.business_id;
   if v_cost is null then raise exception 'reward no longer available'; end if;
   select stamps_balance into v_balance
   from public.customer_business_memberships
@@ -403,16 +516,18 @@ begin
   update public.customer_business_memberships
   set stamps_balance = stamps_balance - v_cost, last_visit_at = now()
   where business_id = v_red.business_id and customer_id = v_red.customer_id;
+  return 'approved';
 end $$;
 
 create or replace function public.reject_redemption(p_redemption_id uuid)
 returns void language plpgsql security definer set search_path = public as $$
 declare v_red public.reward_redemptions%rowtype;
 begin
+  if p_redemption_id is null then raise exception 'redemption id is required'; end if;
   select * into v_red from public.reward_redemptions
   where id = p_redemption_id for update;
   if v_red.id is null then raise exception 'redemption not found'; end if;
-  if not public.can_decide_loyalty(v_red.business_id) then
+  if public.can_decide_loyalty(v_red.business_id) is not true then
     raise exception 'not authorized to decide for this business'
       using errcode = '42501';
   end if;
@@ -434,17 +549,36 @@ create or replace function public.adjust_stamps(
   p_business_id uuid, p_customer_id uuid, p_quantity int,
   p_note text, p_idempotency_key text
 ) returns void language plpgsql security definer set search_path = public as $$
-declare v_balance int;
+declare v_balance int; v_existing public.loyalty_transactions%rowtype;
 begin
-  if not (public.is_platform_admin()
-          or public.is_business_member(p_business_id)) then
+  if p_business_id is null or p_customer_id is null then
+    raise exception 'business id and customer id are required';
+  end if;
+  if public.is_platform_admin() is not true
+     and public.is_business_member(p_business_id) is not true then
     raise exception 'owner/admin only' using errcode = '42501';
   end if;
-  if p_quantity = 0 or abs(p_quantity) > 100 then
+  if p_quantity is null or p_quantity = 0 or abs(p_quantity) > 100 then
     raise exception 'invalid adjustment quantity';
   end if;
   if coalesce(trim(p_note), '') = '' then
     raise exception 'adjustment note required';
+  end if;
+  if coalesce(trim(p_idempotency_key), '') = '' then
+    raise exception 'idempotency key required';
+  end if;
+  -- Replay is only a replay if it is the SAME adjustment; a reused key for
+  -- a different business/customer/quantity is an error, never a silent no-op.
+  select * into v_existing from public.loyalty_transactions
+  where idempotency_key = p_idempotency_key;
+  if v_existing.id is not null then
+    if v_existing.business_id <> p_business_id
+       or v_existing.customer_id <> p_customer_id
+       or v_existing.quantity <> p_quantity
+       or v_existing.type <> 'stamp_adjusted' then
+      raise exception 'idempotency key already used for a different adjustment';
+    end if;
+    return;
   end if;
   insert into public.customer_business_memberships (business_id, customer_id)
   values (p_business_id, p_customer_id)
@@ -453,17 +587,26 @@ begin
   from public.customer_business_memberships
   where business_id = p_business_id and customer_id = p_customer_id
   for update;
-  if exists (select 1 from public.loyalty_transactions
-             where idempotency_key = p_idempotency_key) then
-    return; -- replay
-  end if;
   if coalesce(v_balance, 0) + p_quantity < 0 then
     raise exception 'adjustment would make balance negative';
   end if;
-  insert into public.loyalty_transactions
-    (business_id, customer_id, type, quantity, idempotency_key, note)
-  values (p_business_id, p_customer_id, 'stamp_adjusted', p_quantity,
-          p_idempotency_key, trim(p_note));
+  begin
+    insert into public.loyalty_transactions
+      (business_id, customer_id, type, quantity, idempotency_key, note)
+    values (p_business_id, p_customer_id, 'stamp_adjusted', p_quantity,
+            p_idempotency_key, trim(p_note));
+  exception when unique_violation then
+    select * into v_existing from public.loyalty_transactions
+    where idempotency_key = p_idempotency_key;
+    if v_existing.id is not null
+       and v_existing.business_id = p_business_id
+       and v_existing.customer_id = p_customer_id
+       and v_existing.quantity = p_quantity
+       and v_existing.type = 'stamp_adjusted' then
+      return; -- concurrent identical replay; winner already applied it
+    end if;
+    raise exception 'idempotency key already used for a different adjustment';
+  end;
   update public.customer_business_memberships
   set stamps_balance = stamps_balance + p_quantity,
       total_stamps_earned = total_stamps_earned + greatest(p_quantity, 0)
@@ -510,7 +653,21 @@ end $$;
 revoke all on function public.expire_stale_loyalty_requests() from public, anon, authenticated;
 grant execute on function public.expire_stale_loyalty_requests() to service_role;
 -- Internal helpers: no direct client execute (RLS/RPC internals still work
--- because security-definer callers run as owner).
+-- because security-definer callers run as the function owner).
 revoke all on function public.assert_stamp_eligible(uuid, uuid) from public, anon, authenticated;
 revoke all on function public.assert_loyalty_open(uuid) from public, anon, authenticated;
-revoke all on function public.can_request_for_customer(uuid, uuid) from public, anon, authenticated;
+-- can_decide/can_request: authenticated may execute (they only answer about
+-- the caller's own membership/claims, and isolation tests call them
+-- directly); anon/public may not. No RLS policy calls them directly.
+revoke all on function public.can_decide_loyalty(uuid) from public, anon;
+grant execute on function public.can_decide_loyalty(uuid)
+  to authenticated, service_role;
+revoke all on function public.can_request_for_customer(uuid, uuid) from public, anon;
+grant execute on function public.can_request_for_customer(uuid, uuid)
+  to authenticated, service_role;
+-- jwt_claim/is_service_role: only ever called from inside security-definer
+-- functions (which run as owner), so no client role needs execute.
+revoke all on function public.jwt_claim(text) from public, anon, authenticated;
+grant execute on function public.jwt_claim(text) to service_role;
+revoke all on function public.is_service_role() from public, anon, authenticated;
+grant execute on function public.is_service_role() to service_role;

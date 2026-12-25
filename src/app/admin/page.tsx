@@ -50,6 +50,11 @@ export default async function AdminPage({
     if (q) query = query.or(`name.ilike.%${q}%,city.ilike.%${q}%,slug.ilike.%${q}%`);
   }
   const { data: businesses, error } = await query;
+  const { data: auditRows } = await supabase
+    .from("platform_audit_logs")
+    .select("id, action, entity_type, actor_user_id, created_at, businesses(name)")
+    .order("created_at", { ascending: false })
+    .limit(20);
 
   return (
     <Shell title="Platform admin" email={user.email}>
@@ -125,6 +130,35 @@ export default async function AdminPage({
             </table>
           </section>
         )}
+
+        <section className="rounded-2xl border border-neutral-200 bg-white p-5">
+          <h2 className="mb-3 font-bold">Recent audit log</h2>
+          {auditRows?.length ? (
+            <ul className="space-y-1.5 text-sm text-neutral-700">
+              {auditRows.map((row) => {
+                const biz = row.businesses as unknown as { name: string } | null;
+                return (
+                  <li key={row.id} className="flex flex-wrap justify-between gap-2 border-b border-neutral-100 pb-1.5 last:border-0">
+                    <span>
+                      <strong>{row.action}</strong> · {row.entity_type}
+                      {biz ? ` · ${biz.name}` : ""}
+                      {row.actor_user_id
+                        ? ` · actor …${row.actor_user_id.slice(-6)}`
+                        : " · system"}
+                    </span>
+                    <span className="text-neutral-500">{formatDate(row.created_at)}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="text-sm text-neutral-500">No audit entries yet.</p>
+          )}
+          <p className="mt-3 text-xs text-neutral-500">
+            Latest 20 entries. Approvals, status and subscription changes are
+            recorded here.
+          </p>
+        </section>
       </div>
     </Shell>
   );

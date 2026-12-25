@@ -1,5 +1,6 @@
 import {
   TEMPLATE_VARS,
+  templateVarsError,
   providerTemplateName,
   type SendResult,
   type SendTemplateInput,
@@ -41,6 +42,8 @@ export class Msg91Provider implements WhatsAppProvider {
   }
 
   async sendTemplate(input: SendTemplateInput): Promise<SendResult> {
+    const varsError = templateVarsError(input.templateKey, input.vars);
+    if (varsError) return { ok: false, error: varsError, retryable: false };
     const problem = this.configProblem();
     if (problem)
       return { ok: false, error: `WhatsApp not configured: ${problem}`, retryable: false };

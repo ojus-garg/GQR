@@ -16,13 +16,25 @@ const optionalUrl = z
   .transform((v) => (v ? v : undefined))
   .refine((v) => !v || /^https?:\/\/\S+$/.test(v), "Must be a valid URL");
 
-/** Indian mobile -> E.164 (+91...). Accepts 10-digit or +91 prefixed. */
+/**
+ * Indian mobile -> E.164 (+91...). ONLY Indian 10-digit mobiles starting
+ * 6-9, optionally prefixed with 91 / +91. Foreign numbers, landlines and
+ * short codes are rejected. Callers: OTP login, owner add-customer,
+ * business profile phone, dev login — all Indian-mobile contexts, so a
+ * business landline can no longer be saved as the profile phone.
+ */
 export function toE164India(raw: string): string | null {
-  const digits = raw.replace(/[^\d+]/g, "");
-  if (/^\+[1-9]\d{7,14}$/.test(digits)) return digits;
-  if (/^[6-9]\d{9}$/.test(digits)) return `+91${digits}`;
-  if (/^91[6-9]\d{9}$/.test(digits)) return `+${digits}`;
-  return null;
+  const cleaned = raw.trim().replace(/[\s\-()]/g, "");
+  const m = /^(?:\+91|91)?([6-9]\d{9})$/.exec(cleaned);
+  return m ? `+91${m[1]}` : null;
+}
+
+/** IST (UTC+05:30) day boundaries for a YYYY-MM-DD date input. */
+export function istDayStart(date: string): string {
+  return /T/.test(date) ? new Date(date).toISOString() : `${date}T00:00:00+05:30`;
+}
+export function istDayEnd(date: string): string {
+  return /T/.test(date) ? new Date(date).toISOString() : `${date}T23:59:59+05:30`;
 }
 
 export const businessProfileSchema = z.object({
@@ -44,12 +56,24 @@ export const businessProfileSchema = z.object({
   website: optionalUrl,
 });
 
-export const onboardingSchema = businessProfileSchema.extend({
-  category: z.enum(["food_drink", "salon_beauty"]),
-  opens_at: z.string().regex(/^\d{2}:\d{2}$/).optional().or(z.literal("")),
-  closes_at: z.string().regex(/^\d{2}:\d{2}$/).optional().or(z.literal("")),
+const hoursFields = {
+  opens_at: z.string().regex(/^\d{2}:\d{2}$/, "Enter opening time as HH:MM").optional().or(z.literal("")),
+  closes_at: z.string().regex(/^\d{2}:\d{2}$/, "Enter closing time as HH:MM").optional().or(z.literal("")),
   closed_days: z.array(z.coerce.number().int().min(0).max(6)).default([]),
-});
+};
+const bothOrNeitherHours = (d: { opens_at?: string; closes_at?: string }) =>
+  Boolean(d.opens_at) === Boolean(d.closes_at);
+const hoursRefine = {
+  message: "Enter both opening and closing times, or leave both blank",
+  path: ["closes_at"],
+};
+
+export const onboardingSchema = businessProfileSchema
+  .extend({ category: z.enum(["food_drink", "salon_beauty"]), ...hoursFields })
+  .refine(bothOrNeitherHours, hoursRefine);
+
+/** Owner hours edit (same both-or-neither rule as onboarding). */
+export const businessHoursSchema = z.object(hoursFields).refine(bothOrNeitherHours, hoursRefine);
 
 export function socialLinks(input: {
   instagram?: string;
@@ -110,7 +134,15 @@ const optionalDate = z
   .trim()
   .optional()
   .transform((v) => (v ? v : undefined))
-  .refine((v) => !v || !Number.isNaN(Date.parse(v)), "Enter a valid date");
+  .refine((v) => {
+    if (!v) return true;
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+    if (m) {
+      const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+      return d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3];
+    }
+    return !Number.isNaN(Date.parse(v));
+  }, "Enter a valid date");
 
 export const offerSchema = z
   .object({
@@ -122,8 +154,9 @@ export const offerSchema = z
     is_active: z.coerce.boolean().optional().default(false),
   })
   .refine(
-    (d) => !d.starts_at || !d.ends_at || Date.parse(d.ends_at) > Date.parse(d.starts_at),
-    { message: "End date must be after start date", path: ["ends_at"] },
+    // Same-day offers are valid: end date is expanded to 23:59:59 IST.
+    (d) => !d.starts_at || !d.ends_at || d.ends_at >= d.starts_at,
+    { message: "End date must be on or after start date", path: ["ends_at"] },
   );
 
 /** Counter PIN: 4-8 digits (enforced again in the set_counter_pin RPC). */

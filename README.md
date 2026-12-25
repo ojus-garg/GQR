@@ -23,13 +23,19 @@ Until MSG91 credentials/templates exist, sends fail honestly and queued
 messages are held — see `docs/WHATSAPP.md`. A dev-only
 login bypass exists for local testing (`GQR_DEV_CUSTOMER_LOGIN=1`,
 refuses in production).
-Reward `validity_days` is stored/displayed but not yet enforced — its
-meaning needs a product decision (see migration 0004).
+Reward `validity_days` is stored and shown to the owner in the reward
+form, but not enforced and not promised to customers — its meaning
+(e.g. days to redeem after unlocking) still needs a product decision
+(see migration 0004). Owners can also edit opening hours, hide/show
+their menu or services, register additional businesses, announce a live
+offer on WhatsApp to opted-in customers, and reset a forgotten password
+by email (`/forgot-password` → `/reset-password`).
 
 ## Stack
 
 Next.js (App Router, `src/`) · TypeScript · Tailwind CSS · Supabase
-(Postgres, Auth, RLS, Realtime, Storage) · Zod · Vercel hosting ·
+(Postgres, Auth, RLS, Realtime, Storage) · Zod · `qrcode` (shop QR
+PNG/SVG generation) · Vercel hosting (incl. `vercel.json` cron) ·
 MSG91 WhatsApp (provider-abstracted, `src/lib/whatsapp/`).
 
 ## Architecture
@@ -40,11 +46,17 @@ Four interfaces, one codebase, separated by route and by authorization:
 |---|---|---|
 | `/` | Public landing | 1 |
 | `/login`, `/signup` | Owner/admin auth | 2 |
-| `/admin`, `/admin/businesses/[id]` | Platform admin | 2 |
+| `/forgot-password`, `/reset-password` | Owner/admin password reset by email | 8 |
+| `/admin`, `/admin/businesses/[id]` | Platform admin (incl. audit log, owner contact) | 2 |
+| `/admin/messages` | Platform admin messaging usage/cost estimate | 7 |
 | `/owner`, `/owner/menu`, `/owner/loyalty`, `/owner/customers` | Business owner/manager | 2–4 |
-| `/counter` | Counter PIN device | 5 |
-| `/shop/[slug]`, `/my-cards` | Customers (public page, stamp card, cards) | 3, 6 |
 | `/owner/qr` | Owner printable QR standee | 6 |
+| `/counter` | Counter PIN device | 5 |
+| `/shop/[slug]` | Customers (public page, stamp card, rewards preview) | 3, 6 |
+| `/my-cards` | Customers (all their stamp cards) | 6 |
+| `/api/health` | Uptime probe (config presence + DB ping, no secrets) | 8 |
+| `/api/whatsapp/process` | Queue processor cron (secret-protected) | 7 |
+| `/api/whatsapp/webhook` | MSG91 delivery + inbound (incl. STOP) webhook | 7 |
 
 Security model, in one paragraph: every tenant-owned table carries
 `business_id`, RLS is enabled on every table and deny-by-default, and the
@@ -63,9 +75,11 @@ the Stage-4 RPCs scope it to that customer, and bumping
 `customers.session_version` revokes every live session. The token stays
 in an httpOnly cookie — customer pages poll server-side, so it never
 reaches browser JS.
-Loyalty balances are derived from an immutable ledger and are never
-client-writable; stamp approval/redemption are transactional server
-functions with idempotency keys (Stage 4).
+Loyalty balances are a transactional cache updated in the same
+transaction as each immutable-ledger entry (the ledger is the audit
+source of truth; balances are never client-writable). Stamp
+approval/redemption are transactional server functions with idempotency
+keys (Stage 4).
 
 ```
 Customer phone ──QR──> /shop/[slug] ──OTP──> scoped customer JWT ─┐
@@ -123,12 +137,29 @@ Key files:
 
 ```bash
 npm install
-cp .env.example .env.local   # fill Supabase URL + anon key
+cp .env.example .env.local   # then fill in the values below
 npm run dev                  # http://localhost:3000, /api/health to probe
 ```
 
 The app builds and the landing page runs without credentials; Supabase
-helpers throw a clear error only when actually called.
+helpers throw a clear error only when actually called. Env vars
+(`.env.example` is the canonical list — keep it complete):
+
+- Required for anything beyond the landing page:
+  `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
+- Required for counter/customer login and server-side writes:
+  `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET` (server-only).
+- Required before printing QR codes: `NEXT_PUBLIC_SITE_URL`.
+- WhatsApp (until set, sends fail honestly and the queue is held):
+  `MSG91_AUTH_KEY`, `MSG91_WHATSAPP_NUMBER`, `MSG91_TEMPLATE_NAMESPACE`,
+  `MSG91_WEBHOOK_SECRET`, `WHATSAPP_TEMPLATE_LANGUAGE`,
+  `WHATSAPP_TEMPLATE_<KEY>` overrides (optional),
+  `WHATSAPP_RATE_AUTH_PAISE`, `WHATSAPP_RATE_UTILITY_PAISE`,
+  `WHATSAPP_RATE_MARKETING_PAISE` (cost estimates only).
+- Cron/OTP secrets: `GQR_CRON_SECRET` (on Vercel also set `CRON_SECRET`
+  to the same value for the `vercel.json` cron), `OTP_HASH_SECRET`
+  (falls back to `SUPABASE_JWT_SECRET`).
+- Local dev only, never deployed: `GQR_DEV_CUSTOMER_LOGIN`.
 
 ## Manual external setup (only the owner can do these)
 
@@ -149,7 +180,12 @@ helpers throw a clear error only when actually called.
    insert your user id into `public.user_roles` with role `platform_admin`
    (SQL editor). There is intentionally no UI for this.
 3. **GitHub repo** — private repo; push only reviewed, working modules.
-4. **Vercel project** — connect the repo, set the same env vars (Stage 8).
+4. **Vercel project** — connect the repo, set the same env vars.
+   `vercel.json` schedules `/api/whatsapp/process` every minute; that
+   needs a Vercel Pro plan (Hobby cron is daily-only) — see
+   `docs/DEPLOYMENT.md` for the external-scheduler alternative. Also add
+   the production domain to Supabase Auth redirect URLs so password-reset
+   emails land on `/reset-password`.
 5. **MSG91 + Meta WhatsApp** — follow `docs/WHATSAPP.md`: business
    verification, central number, six template approvals, webhook +
    queue-cron secrets. Messages cost money per message.
