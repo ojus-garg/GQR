@@ -149,7 +149,7 @@ export async function toggleReward(formData: FormData) {
 
 // ------------------------------------------------- customers + manual queue
 /** Owner adds a customer by phone (manual/counter fallback; customer
- *  self-serve arrives with WhatsApp OTP in Stages 6-7). */
+ *  self-serve UI is Stage 6; WhatsApp OTP verification is Stage 7). */
 export async function addCustomer(formData: FormData) {
   const businessId = String(formData.get("business_id") ?? "");
   const { supabase } = await requireMember(businessId);

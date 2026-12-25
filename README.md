@@ -5,15 +5,21 @@ businesses and salons. Customers scan a shop QR, browse the menu/services,
 collect stamps and redeem rewards — no app, no POS, no ordering/payments.
 
 Full requirements: [`docs/PRD-SUMMARY.md`](docs/PRD-SUMMARY.md).
-Current state: **Stage 5 counter dashboard** — owner auth + onboarding,
+Current state: **Stage 6 customer experience** — owner auth + onboarding,
 admin approval/subscriptions, menu/service catalogue, offers, featured
 item, logo/cover upload, public shop page at `/shop/[slug]`, loyalty
 engine (transactional stamp + redemption RPCs, eligibility, 5-minute
-expiry, idempotency, immutable ledger), and the counter device screen:
-owner sets a PIN in `/owner`, staff log in at `/counter?shop=<slug>` and
-approve/reject from a live realtime queue (sound, wake lock, offline
-banner). Customer WhatsApp-OTP (Stages 6–7) is later; until then customers
-are added by phone manually and the owner queue remains as fallback.
+expiry, idempotency, immutable ledger), the counter device screen
+(owner PIN in `/owner`, staff at `/counter?shop=<slug>` approve/reject
+from a live realtime queue), shop QR tools (preview, PNG/SVG download,
+printable standee at `/owner/qr`), and the customer side: stamp card,
+Get Stamp, rewards, history, per-shop WhatsApp consent and `/my-cards`
+with a separate balance per shop. Customer sign-in is WhatsApp OTP —
+the session layer is built (90-day scoped JWT, revocable) but OTP
+verification itself is Stage 7 (MSG91); until then the login UI says so
+honestly and customers can still be added by phone manually. A dev-only
+login bypass exists for local testing (`GQR_DEV_CUSTOMER_LOGIN=1`,
+refuses in production).
 Reward `validity_days` is stored/displayed but not yet enforced — its
 meaning needs a product decision (see migration 0004).
 
@@ -34,7 +40,8 @@ Four interfaces, one codebase, separated by route and by authorization:
 | `/admin`, `/admin/businesses/[id]` | Platform admin | 2 |
 | `/owner`, `/owner/menu`, `/owner/loyalty`, `/owner/customers` | Business owner/manager | 2–4 |
 | `/counter` | Counter PIN device | 5 |
-| `/shop/[slug]` | Customers (public page; loyalty Stage 6) | 3, 6 |
+| `/shop/[slug]`, `/my-cards` | Customers (public page, stamp card, cards) | 3, 6 |
+| `/owner/qr` | Owner printable QR standee | 6 |
 
 Security model, in one paragraph: every tenant-owned table carries
 `business_id`, RLS is enabled on every table and deny-by-default, and the
@@ -46,7 +53,13 @@ mints a 12-hour scoped JWT (claim `gqr_counter_business_id` +
 `gqr_counter_pin_version`) signed with `SUPABASE_JWT_SECRET`. RLS lets it
 read only that shop's pending requests; approve/reject go through the
 Stage-4 RPCs. Changing/disabling the PIN bumps the version and revokes
-live counter sessions. Customer (WhatsApp OTP) sessions are Stage 6–7.
+live counter sessions. Customer sessions follow the same pattern:
+after WhatsApp-OTP verification (Stage 7) the server mints a 90-day JWT
+(claim `gqr_customer_id` + session version); RLS self-read policies and
+the Stage-4 RPCs scope it to that customer, and bumping
+`customers.session_version` revokes every live session. The token stays
+in an httpOnly cookie — customer pages poll server-side, so it never
+reaches browser JS.
 Loyalty balances are derived from an immutable ledger and are never
 client-writable; stamp approval/redemption are transactional server
 functions with idempotency keys (Stage 4).
@@ -72,6 +85,10 @@ Key files:
   plug in via JWT claim `gqr_customer_id` already honoured by the RPCs.
   Ledger is append-only (trigger-enforced); balances are a transactional
   cache beside it.
+- `supabase/migrations/0006_stage6_customer.sql` — customer
+  `session_version` revocation, version-checked `current_customer_id()`,
+  self-read RLS (own memberships/requests/ledger/consents), consent +
+  name + revoke-sessions RPCs
 - `supabase/migrations/0005_stage5_counter.sql` — counter PIN set/verify
   RPCs (bcrypt, lockout, generic errors), `pin_version` session revocation,
   counter-scoped pending-queue read policies, realtime publication +
@@ -95,14 +112,16 @@ helpers throw a clear error only when actually called.
 
 1. **Supabase project** — create one (Mumbai region `ap-south-1` if
    available), then apply `supabase/migrations/0001_foundation.sql`,
-   `0002_stage2.sql`, `0003_stage3.sql`, `0004_stage4_loyalty.sql` and
-   `0005_stage5_counter.sql` (in order) via the SQL editor or Supabase CLI.
+   `0002_stage2.sql`, `0003_stage3.sql`, `0004_stage4_loyalty.sql`,
+   `0005_stage5_counter.sql` and `0006_stage6_customer.sql` (in order)
+   via the SQL editor or Supabase CLI.
    Copy URL + anon key into `.env.local`; also set
    `SUPABASE_SERVICE_ROLE_KEY` and `SUPABASE_JWT_SECRET` (Settings → API →
-   JWT Secret) server-side — counter login needs both and shows a setup
-   notice without them. Note: projects migrated to asymmetric JWT signing
-   keys cannot verify the HS256 counter tokens. Keep both secrets
-   server-only, never in the repo.
+   JWT Secret) server-side — counter/customer login needs both and shows
+   a setup notice without them. Note: projects migrated to asymmetric JWT
+   signing keys cannot verify the HS256 counter/customer tokens. Keep
+   both secrets server-only, never in the repo. Also set
+   `NEXT_PUBLIC_SITE_URL` to the real domain before printing QR codes.
 2. **First platform admin** — after signing up once via Supabase Auth,
    insert your user id into `public.user_roles` with role `platform_admin`
    (SQL editor). There is intentionally no UI for this.
@@ -115,8 +134,8 @@ helpers throw a clear error only when actually called.
 ## Stages
 
 1. Foundation → 2. Onboarding/admin → 3. Menu/services + storage →
-4. Loyalty engine → 5. Counter realtime (this) → 6. Customer pages/QR →
-7. WhatsApp → 8. Hardening (RLS isolation tests Shop A vs Shop B, load,
+4. Loyalty engine → 5. Counter realtime → 6. Customer pages/QR (this) →
+7. WhatsApp OTP + messaging → 8. Hardening (RLS isolation tests Shop A vs Shop B, load,
 backups, deploy).
 
 ## Rules that don't bend

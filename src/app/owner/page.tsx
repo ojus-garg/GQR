@@ -3,6 +3,7 @@ import { createBusiness, updateBusinessProfile } from "@/app/actions/owner";
 import { setCounterPin, setCounterPinActive } from "@/app/actions/counter";
 import { updateBusinessImages } from "@/app/actions/menu";
 import { ImageUpload } from "@/components/image-upload";
+import { ShopQrSection } from "@/components/shop-qr";
 import {
   Field, Notice, SetupNotice, Shell, StatusBadge, btnCls,
   categoryLabel, formatDate, inputCls,
@@ -14,7 +15,7 @@ import { createClient } from "@/lib/supabase/server";
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const STATUS_COPY: Record<string, string> = {
   pending: "Your business is awaiting approval. You can complete your profile meanwhile; the public page and QR activate once approved.",
-  active: "Your business is live. Build your menu, offers and loyalty rewards; set a counter PIN below for staff approvals; QR tools arrive in the next stage.",
+  active: "Your business is live. Build your menu, offers and loyalty rewards; set a counter PIN below for staff approvals; print your shop QR below.",
   suspended: "Your business is suspended and hidden from customers. Contact support to reactivate.",
   rejected: "Your application was not approved. Contact support if you think this is a mistake.",
   expired: "Your subscription has expired and the public page is hidden. Renew to go live again.",
@@ -171,6 +172,13 @@ export default async function OwnerPage({
                 </Link>
               </div>
             </section>
+
+            <ShopQrSection
+              businessId={selected.id}
+              businessName={selected.name}
+              slug={selected.slug}
+              status={selected.status}
+            />
 
             <section className="rounded-2xl border border-neutral-200 bg-white p-5">
               <h2 className="mb-4 font-bold">Logo &amp; cover photo</h2>

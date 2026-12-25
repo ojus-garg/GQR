@@ -1,4 +1,7 @@
 import type { Metadata } from "next";
+import { CustomerLoyaltySection } from "@/components/customer-loyalty";
+import { Notice } from "@/components/ui";
+import { loadCustomerLoyalty } from "@/lib/customer-data";
 import { isSupabaseConfigured } from "@/lib/env";
 import { formatPrice, type Business } from "@/lib/owner";
 import { createClient } from "@/lib/supabase/server";
@@ -8,7 +11,8 @@ import { createClient } from "@/lib/supabase/server";
  * catalogue to anon, so pending/suspended/rejected shops (and unknown
  * slugs) all land on the same honest unavailable page — nothing leaks
  * about which case it is. View-only: no ordering, cart or payments.
- * Loyalty (WhatsApp OTP, stamps) arrives in Stages 4–7.
+ * Loyalty section (Stage 6): stamp card + rewards for signed-in
+ * customers; WhatsApp OTP sign-in itself lands in Stage 7.
  */
 
 type Item = {
@@ -122,10 +126,13 @@ function ItemRow({ item, food }: { item: Item; food: boolean }) {
 
 export default async function ShopPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ error?: string; notice?: string }>;
 }) {
   const { slug } = await params;
+  const flash = await searchParams;
   const shop = await loadShop(slug);
   if (!shop)
     return (
@@ -146,6 +153,7 @@ export default async function ShopPage({
   const uncategorised = items.filter(
     (i) => !i.category_id || !categories.some((c) => c.id === i.category_id),
   );
+  const loyalty = await loadCustomerLoyalty(b.id);
   const today = new Date().getDay();
   const social = b.social_links ?? {};
   const addressLine = [b.address, b.city, b.state].filter(Boolean).join(", ");
@@ -196,6 +204,22 @@ export default async function ShopPage({
             </a>
           ))}
         </div>
+
+        {(flash.error || flash.notice) && (
+          <div className="mt-4">
+            {flash.error && <Notice tone="error">{flash.error}</Notice>}
+            {flash.notice && <Notice tone="success">{flash.notice}</Notice>}
+          </div>
+        )}
+
+        {loyalty.loyaltyEnabled && (
+          <CustomerLoyaltySection
+            businessId={b.id}
+            businessName={b.name}
+            returnTo={`/shop/${b.slug}`}
+            data={loyalty.data}
+          />
+        )}
 
         {hours.length > 0 && (
           <section className="mt-6 rounded-2xl border border-neutral-200 bg-white p-4">
@@ -283,7 +307,7 @@ export default async function ShopPage({
         )}
 
         <p className="mt-12 text-center text-xs text-neutral-400">
-          Powered by GQR · Loyalty stamps coming soon
+          Powered by GQR
         </p>
       </div>
     </main>
